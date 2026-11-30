@@ -68,6 +68,20 @@ public struct DaemonResponse: Codable, Sendable {
     /// fire. `nil` for indefinite pauses or when not paused.
     public var pauseExpiresAt: Double?
 
+    /// #76 — latest or just-completed real-audio health pulse report.
+    public var healthPulseOk: Bool?
+    public var healthPulseTrigger: String?
+    public var healthPulseState: String?
+    public var healthPulseExpected: String?
+    public var healthPulseObserved: String?
+    public var healthPulseSimilarity: Double?
+    public var healthPulseThreshold: Double?
+    /// Whether the daemon runs automatic health pulses (the
+    /// `healthPulseAutomaticEnabled` setting). Carried on `status` so the TUI
+    /// can honour the same opt-in before pulsing on attach, since a pulse
+    /// speaks out loud.
+    public var healthPulseAutomatic: Bool?
+
     public init(
         ok: Bool,
         sessionId: String? = nil,
@@ -82,7 +96,15 @@ public struct DaemonResponse: Codable, Sendable {
         pausedIndefinitely: Bool? = nil,
         pauseExpiresAt: Double? = nil,
         locale: String? = nil,
-        lowLatencyTranscription: Bool? = nil
+        lowLatencyTranscription: Bool? = nil,
+        healthPulseOk: Bool? = nil,
+        healthPulseTrigger: String? = nil,
+        healthPulseState: String? = nil,
+        healthPulseExpected: String? = nil,
+        healthPulseObserved: String? = nil,
+        healthPulseSimilarity: Double? = nil,
+        healthPulseThreshold: Double? = nil,
+        healthPulseAutomatic: Bool? = nil
     ) {
         self.locale = locale
         self.lowLatencyTranscription = lowLatencyTranscription
@@ -98,6 +120,14 @@ public struct DaemonResponse: Codable, Sendable {
         self.paused = paused
         self.pausedIndefinitely = pausedIndefinitely
         self.pauseExpiresAt = pauseExpiresAt
+        self.healthPulseOk = healthPulseOk
+        self.healthPulseTrigger = healthPulseTrigger
+        self.healthPulseState = healthPulseState
+        self.healthPulseExpected = healthPulseExpected
+        self.healthPulseObserved = healthPulseObserved
+        self.healthPulseSimilarity = healthPulseSimilarity
+        self.healthPulseThreshold = healthPulseThreshold
+        self.healthPulseAutomatic = healthPulseAutomatic
     }
 
     /// Convenience: success response.
@@ -144,6 +174,23 @@ public struct DaemonEvent: Codable, Sendable {
     public var state: String?
     public var reason: String?
 
+    /// `dedup` event payload — the sys segment's sequence number that
+    /// the (mic) `sequenceNumber` is a duplicate of. Paired with `method`
+    /// to identify the match strength.
+    public var duplicateOfSequence: Int?
+    /// `dedup` event payload — match method (`"exact"` / `"normalized"`
+    /// / `"fuzzy"`). Mirrors the SQL `segments.dedup_method` value.
+    public var method: String?
+
+    /// #76 — health pulse event payload.
+    public var healthPulseOk: Bool?
+    public var healthPulseTrigger: String?
+    public var healthPulseState: String?
+    public var healthPulseExpected: String?
+    public var healthPulseObserved: String?
+    public var healthPulseSimilarity: Double?
+    public var healthPulseThreshold: Double?
+
     public init(
         event: String,
         text: String? = nil,
@@ -164,7 +211,16 @@ public struct DaemonEvent: Codable, Sendable {
         speakerId: String? = nil,
         component: String? = nil,
         state: String? = nil,
-        reason: String? = nil
+        reason: String? = nil,
+        duplicateOfSequence: Int? = nil,
+        method: String? = nil,
+        healthPulseOk: Bool? = nil,
+        healthPulseTrigger: String? = nil,
+        healthPulseState: String? = nil,
+        healthPulseExpected: String? = nil,
+        healthPulseObserved: String? = nil,
+        healthPulseSimilarity: Double? = nil,
+        healthPulseThreshold: Double? = nil
     ) {
         self.event = event
         self.text = text
@@ -186,5 +242,14 @@ public struct DaemonEvent: Codable, Sendable {
         self.component = component
         self.state = state
         self.reason = reason
+        self.duplicateOfSequence = duplicateOfSequence
+        self.method = method
+        self.healthPulseOk = healthPulseOk
+        self.healthPulseTrigger = healthPulseTrigger
+        self.healthPulseState = healthPulseState
+        self.healthPulseExpected = healthPulseExpected
+        self.healthPulseObserved = healthPulseObserved
+        self.healthPulseSimilarity = healthPulseSimilarity
+        self.healthPulseThreshold = healthPulseThreshold
     }
 }

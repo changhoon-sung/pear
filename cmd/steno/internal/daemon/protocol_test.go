@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -431,19 +432,115 @@ func derefInt(i *int) any {
 	return *i
 }
 
-// ensureIdle brings the daemon to a known state before a test issues its
-// own `start`.
-//
-// Always-on recording (#32) means a freshly launched daemon is already
-// recording, and `go test ./...` runs packages in parallel against the one
-// shared daemon — so whether a live test found it idle used to depend on
-// what another package had done moments earlier. `start` against a
-// recording daemon fails, which made the whole suite order-dependent (#87).
-//
-// Sending `stop` is safe whether or not anything is recording.
-func ensureIdle(t *testing.T, client *Client) {
-	t.Helper()
-	if _, err := client.SendCommand(Command{Cmd: "stop"}); err != nil {
-		t.Fatalf("ensureIdle stop: %v", err)
+func TestEventDedup(t *testing.T) {
+	j := `{"event":"dedup","sessionId":"00000000-0000-0000-0000-000000000001","sequenceNumber":17,"duplicateOfSequence":12,"method":"fuzzy"}`
+
+	var ev Event
+	if err := json.Unmarshal([]byte(j), &ev); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if ev.Event != "dedup" {
+		t.Errorf("event = %q, want dedup", ev.Event)
+	}
+	if ev.SessionID != "00000000-0000-0000-0000-000000000001" {
+		t.Errorf("SessionID = %q", ev.SessionID)
+	}
+	if ev.SequenceNumber == nil || *ev.SequenceNumber != 17 {
+		t.Errorf("SequenceNumber = %v, want 17", ev.SequenceNumber)
+	}
+	if ev.DuplicateOfSequence == nil || *ev.DuplicateOfSequence != 12 {
+		t.Errorf("DuplicateOfSequence = %v, want 12", ev.DuplicateOfSequence)
+	}
+	if ev.Method != "fuzzy" {
+		t.Errorf("Method = %q, want fuzzy", ev.Method)
+	}
+}
+
+func TestEventDedupMethodVariants(t *testing.T) {
+	// Each DedupMethod RawValue should decode without error.
+	for _, m := range []string{"exact", "normalized", "fuzzy"} {
+		j := `{"event":"dedup","sequenceNumber":1,"duplicateOfSequence":2,"method":"` + m + `"}`
+		var ev Event
+		if err := json.Unmarshal([]byte(j), &ev); err != nil {
+			t.Fatalf("unmarshal %q: %v", m, err)
+		}
+		if ev.Method != m {
+			t.Errorf("Method = %q, want %q", ev.Method, m)
+		}
+	}
+}
+
+func TestEventDedupOmitsNilFieldsOnEncode(t *testing.T) {
+	// Encode an Event with only the dedup fields set; ensure unrelated
+	// optional fields don't surface in the JSON output.
+	dupOf := 12
+	seq := 17
+	ev := Event{
+		Event:               "dedup",
+		SessionID:           "abc",
+		SequenceNumber:      &seq,
+		DuplicateOfSequence: &dupOf,
+		Method:              "exact",
+	}
+	data, err := json.Marshal(ev)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	s := string(data)
+	for _, must := range []string{`"event":"dedup"`, `"sessionId":"abc"`, `"sequenceNumber":17`, `"duplicateOfSequence":12`, `"method":"exact"`} {
+		if !strings.Contains(s, must) {
+			t.Errorf("encoded JSON missing %q: %s", must, s)
+		}
+	}
+	for _, mustNot := range []string{`"text"`, `"source"`, `"mic"`, `"sys"`, `"paused"`} {
+		if strings.Contains(s, mustNot) {
+			t.Errorf("encoded JSON unexpectedly contains %q: %s", mustNot, s)
+		}
+	}
+}
+
+func TestHealthPulseCommand(t *testing.T) {
+	cmd := HealthPulseCmd()
+	if cmd.Cmd != "health_pulse" {
+		t.Fatalf("cmd = %q, want health_pulse", cmd.Cmd)
+	}
+}
+
+func TestHealthPulseResponseFields(t *testing.T) {
+	j := `{"ok":true,"healthPulseOk":true,"healthPulseTrigger":"manual","healthPulseState":"passed","healthPulseExpected":"expected","healthPulseObserved":"observed","healthPulseSimilarity":0.91,"healthPulseThreshold":0.82}`
+
+	var resp Response
+	if err := json.Unmarshal([]byte(j), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if resp.HealthPulseOK == nil || !*resp.HealthPulseOK {
+		t.Fatalf("healthPulseOk = %v, want true", resp.HealthPulseOK)
+	}
+	if resp.HealthPulseTrigger != "manual" || resp.HealthPulseState != "passed" {
+		t.Fatalf("trigger/state = %q/%q, want manual/passed", resp.HealthPulseTrigger, resp.HealthPulseState)
+	}
+	if resp.HealthPulseExpected != "expected" || resp.HealthPulseObserved != "observed" {
+		t.Fatalf("expected/observed = %q/%q", resp.HealthPulseExpected, resp.HealthPulseObserved)
+	}
+	if resp.HealthPulseSimilarity == nil || *resp.HealthPulseSimilarity != 0.91 {
+		t.Fatalf("similarity = %v, want 0.91", resp.HealthPulseSimilarity)
+	}
+}
+
+func TestHealthPulseEventFields(t *testing.T) {
+	j := `{"event":"health_pulse","message":"passed","healthPulseOk":true,"healthPulseTrigger":"manual","healthPulseState":"passed","healthPulseSimilarity":1,"healthPulseThreshold":0.8}`
+
+	var ev Event
+	if err := json.Unmarshal([]byte(j), &ev); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if ev.Event != "health_pulse" {
+		t.Fatalf("event = %q, want health_pulse", ev.Event)
+	}
+	if ev.HealthPulseOK == nil || !*ev.HealthPulseOK {
+		t.Fatalf("healthPulseOk = %v, want true", ev.HealthPulseOK)
+	}
+	if ev.HealthPulseSimilarity == nil || *ev.HealthPulseSimilarity != 1 {
+		t.Fatalf("similarity = %v, want 1", ev.HealthPulseSimilarity)
 	}
 }

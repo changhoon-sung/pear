@@ -22,6 +22,16 @@ public actor RecordingEngine {
     // MARK: - Read-only state
 
     public private(set) var status: EngineStatus = .idle
+
+    /// The open session the engine is capturing into, or `nil` when
+    /// there is nothing to capture into.
+    ///
+    /// Load-bearing on the surrender paths: a transition to `.error`
+    /// tears the *pipelines* down but deliberately leaves this set. The
+    /// row is still `active` in the repository and the recovery paths
+    /// (wake, resume) rebuild around it rather than rolling the user's
+    /// transcript over on every recoverable fault. Only `stop()`,
+    /// `pause()`, and `cleanup()` clear it.
     public private(set) var currentSession: Session?
     public private(set) var currentDevice: String?
     public private(set) var isSystemAudioEnabled: Bool = false
@@ -99,6 +109,37 @@ public actor RecordingEngine {
     /// `StenoSettings.healGapSeconds` at construction time.
     private let healThresholdSeconds: Int
 
+    /// #111 — whether a wake re-applies the always-on arm rule when the
+    /// engine is sitting in `.idle`. `.idle` is reachable only from
+    /// `stop()`, which any client can send, and nothing else ever leaves
+    /// it; without this the daemon stays dark for the life of the
+    /// process.
+    ///
+    /// #113 review fix — defaults to `false`. An explicit `stop()` is
+    /// the same wire command whether it came from a script that forgot
+    /// to restart the daemon or from a user/MCP caller deliberately
+    /// ending capture for privacy. Nothing at this layer can tell those
+    /// apart, and silently resuming on the next wake is the wrong
+    /// default when one of those callers meant it — recording without
+    /// consent after an explicit stop is a privacy regression, not a
+    /// convenience. Operators who want the old self-healing behavior
+    /// (and accept that a privacy-motivated `stop` will also be
+    /// re-armed) can opt in with `true`.
+    private let reArmIdleOnWake: Bool
+
+    /// #113 review fix — true only when the most recent transition into
+    /// `.error` was caused by `reArmIdleAfterWake()`'s own `start()` call
+    /// failing (reset to `false` on every OTHER entry into `.error`, see
+    /// `setStatus`). `handleSystemDidWake()` normally only retries from
+    /// `.idle`; a failed re-arm attempt lands in `.error` instead, which
+    /// fell outside that check and silently stopped retrying on every
+    /// later wake despite this file's own comment promising "the next
+    /// wake tries again." This flag is what actually keeps that promise,
+    /// without turning wake into a retry point for `.error` states that
+    /// are supposed to require manual resolution (e.g. a revoked
+    /// permission's `recoveryExhausted`).
+    private var wakeRearmFailed = false
+
     /// Lists the machine's input devices for `availableDevices()` (#104).
     /// Injected because Core Audio enumeration needs real hardware.
     private let deviceEnumerator: any AudioInputDeviceEnumerating
@@ -111,6 +152,17 @@ public actor RecordingEngine {
     /// rollover-vs-reuse path can be exercised without a real 30-second
     /// sleep.
     private let nowProvider: @Sendable () -> Date
+
+    /// #76 — optional sink for automatic health-pulse triggers emitted after
+    /// startup/wake/device-change recovery paths settle. Production wires this
+    /// to `HealthPulseCoordinator.schedule(trigger:)`; tests default to no-op.
+    ///
+    /// Deliberately synchronous: the sink only hands the trigger to a
+    /// debounced scheduler, so callers never need to wait. Storing an
+    /// `async` closure on this actor also tripped a Swift concurrency
+    /// runtime abort ("freed pointer was not the last allocation") in
+    /// `restartMicPipeline` (see #133).
+    private let healthPulseTrigger: @Sendable (HealthPulseTrigger) -> Void
 
     // MARK: - Internal state
 
@@ -201,6 +253,16 @@ public actor RecordingEngine {
     /// mic-pipeline rebuilds.
     private var micBackoff = BackoffPolicy()
     private var sysBackoff = BackoffPolicy()
+
+    /// Monotonic count of surrenders into `.error`, bumped by
+    /// `setStatus`. A bring-up compares the count it captured on entry
+    /// against the count on exit to tell "a concurrent path surrendered
+    /// *during* this rebuild" (do not claim `.recording`) from "we
+    /// entered this rebuild already surrendered" (a completed rebuild is
+    /// evidence the earlier error is resolved — claim `.recording`).
+    /// A plain `status != .error` check cannot separate the two, which
+    /// is what made `.error` absorbing across sleep/wake (#109).
+    private var errorEpoch: Int = 0
 
     /// In-flight restart tasks. While non-nil for a source, that source
     /// is mid-restart — additional errors arriving via the (already
@@ -363,6 +425,96 @@ public actor RecordingEngine {
     /// during a transient blip should still split the session.
     private var pendingDemarcate: Bool = false
 
+    // MARK: - #109 automatic recovery from `.error`
+
+    /// How often the engine re-attempts a full rebuild while it sits in
+    /// `.error`. Triggers 2 and 3 of the always-on plan's "Engine-state
+    /// recovery from `error`" section: an audio device change, and a
+    /// coarse periodic re-attempt. Trigger 1 (pause/resume) already
+    /// existed, and #112 added wake. `<= .zero` turns off both triggers
+    /// and the anchor restore after a failed rebuild. `stop()` works from
+    /// `.error` at every interval.
+    /// Resolved from `StenoSettings.errorRecoveryIntervalSeconds`.
+    private let errorRecoveryInterval: Duration
+
+    /// Sleep used by the recovery timer. Production passes
+    /// `Task.sleep(for:)`; tests inject a sleeper they fire by hand. Same
+    /// contract as `backoffSleep`: it must throw when its task is
+    /// cancelled, or leaving `.error` cannot stop the loop.
+    private let errorRecoverySleep: @Sendable (Duration) async throws -> Void
+
+    /// The timer loop. Armed by `setStatus(.error)`, cancelled on every
+    /// transition out of `.error` and by `handleSystemWillSleep()`.
+    /// A repeated surrender while it runs does NOT restart it: a restart
+    /// would reset the wait, and a fault that re-surrenders faster than
+    /// the interval would starve the timer forever.
+    private var errorRecoveryTask: Task<Void, Never>?
+
+    /// The attempt currently rebuilding, from either trigger. Tracked as
+    /// a task rather than a flag so `stop()`, `pause()`, `start()` and
+    /// `handleSystemWillSleep()` can cancel it and wait for it to finish
+    /// before their own teardown. Without the wait, an attempt suspended
+    /// inside `bringUpPipelines` would resume after the user's command and
+    /// overtake it: its tail claims `.recording`, or on failure its
+    /// `cleanup()` wipes pause state and the anchor restore brings the
+    /// session back for the next firing.
+    private var errorRecoveryAttemptTask: Task<Void, Never>?
+
+    /// True for the whole of `rebuildAfterGap`, whether a wake or a
+    /// recovery attempt is running it. A recovery attempt never starts on
+    /// top of a wake rebuild.
+    private var gapRebuildInFlight: Bool = false
+
+    /// `nowProvider()` at the start of the most recent attempt. Rate limit
+    /// shared by both triggers: at most one attempt per interval.
+    private var lastErrorRecoveryAttemptAt: Date?
+
+    /// Start of the current stretch in `.error`. Feeds the heal rule's
+    /// gap, so a long outage rolls the session over exactly as a long
+    /// sleep would. Cleared on `.recording`, `.idle` and `.paused`.
+    private var errorEnteredAt: Date?
+
+    /// Whether the latest surrender was a revoked grant. The timer never
+    /// retries one: a TCC grant does not come back on its own, and a
+    /// retry every minute would only re-surrender. `setStatus(.error)`
+    /// clears it and the permission paths set it right after, so the
+    /// latest surrender's cause wins. A device change may still attempt,
+    /// subject to the mic preflight.
+    private var lastSurrenderWasPermission: Bool = false
+
+    /// Bumped by every user or system lifecycle command (`start`, `stop`,
+    /// `pause`, `resume`, `handleSystemWillSleep`) that acts, just after
+    /// its last guard. A rejected command does not count: a `start()` a
+    /// client sends during a wake rebuild throws `alreadyRecording`, and
+    /// if it still bumped this, the failed rebuild would lose its anchor
+    /// and recovery would stay dead until an explicit start.
+    /// `rebuildAfterGap` snapshots it and restores the anchor after a
+    /// failed bring-up only if it has not moved. `stop()` and `pause()`
+    /// do not wait for a WAKE rebuild, so without this a wake bring-up
+    /// that fails after the user stopped would put the session back, and
+    /// the timer would start recording again one interval later.
+    private var lifecycleGeneration: Int = 0
+
+    /// Lifecycle commands (`start`, `stop`, `pause`, `resume`,
+    /// `handleSystemWillSleep`) running right now. No recovery attempt
+    /// starts while it is above 0. Every command that arrives while an
+    /// attempt is running waits for that attempt, concurrent commands
+    /// included (socket commands run concurrently), and an attempt that a
+    /// command cancelled before its rebuild skips the rebuild. Waiting for
+    /// an attempt that is already running is not enough on its own: a
+    /// command suspends many times (the wait itself, then its teardown),
+    /// and a device-change attempt that slipped in at one of those
+    /// suspensions would never be waited for, so its bring-up could claim
+    /// `.recording` after the command finished. Deliberately not a gate on
+    /// arming the loop: a `start()` that fails back into `.error` must
+    /// still leave a loop running.
+    private var lifecycleCommandsInFlight: Int = 0
+
+    /// Where a successful `start(...)` persists the last-known audio config.
+    /// `nil` means no persistence at all — the test default, and the reason
+    /// the suite no longer writes the user's settings file (#116).
+    private let settingsStore: (any SettingsStoring)?
+
     // MARK: - Init
 
     public init(
@@ -377,21 +529,28 @@ public actor RecordingEngine {
         },
         powerAssertion: (any PowerAssertionManaging)? = nil,
         deviceUIDProvider: @Sendable @escaping () -> String? = { nil },
-        healThresholdSeconds: Int = 30,
+        healThresholdSeconds: Int = StenoSettings.defaultHealGapSeconds,
         audioBacklogCapSeconds: Double = 0,
         now: @Sendable @escaping () -> Date = { Date() },
+        settingsStore: (any SettingsStoring)? = nil,
+        healthPulseTrigger: @Sendable @escaping (HealthPulseTrigger) -> Void = { _ in },
         dedupCoordinator: DedupCoordinator? = nil,
         dedupTriggerDebounce: Duration = .seconds(5),
         emptySessionMinChars: Int = 20,
         emptySessionMinDurationSeconds: Double = 3.0,
         retentionDays: Int = 90,
+        reArmIdleOnWake: Bool = false,
         pauseTimer: PauseTimer? = nil,
         transcriptionGate: TranscriptionModelGate = ReadyTranscriptionModelGate(),
         micDiarizer: (any DiarizationService)? = nil,
         sysDiarizer: (any DiarizationService)? = nil,
         deviceEnumerator: any AudioInputDeviceEnumerating = CoreAudioInputDeviceEnumerator(),
         micSilenceWarnAfter: Duration = .seconds(30),
-        lowLatencyTranscription: Bool = false
+        lowLatencyTranscription: Bool = false,
+        errorRecoveryInterval: Duration = .seconds(60),
+        errorRecoverySleep: @Sendable @escaping (Duration) async throws -> Void = { duration in
+            try await Task.sleep(for: duration)
+        }
     ) {
         self.lowLatencyTranscription = lowLatencyTranscription
         self.repository = repository
@@ -409,6 +568,8 @@ public actor RecordingEngine {
         self.healThresholdSeconds = healThresholdSeconds
         self.audioBacklogCapSeconds = audioBacklogCapSeconds
         self.nowProvider = now
+        self.settingsStore = settingsStore
+        self.healthPulseTrigger = healthPulseTrigger
         self.dedupCoordinator = dedupCoordinator
         self.dedupTriggerDebounce = dedupTriggerDebounce
         self.emptySessionMinChars = emptySessionMinChars
@@ -416,6 +577,9 @@ public actor RecordingEngine {
         self.retentionDays = retentionDays
         self.pauseTimer = pauseTimer ?? PauseTimer()
         self.deviceEnumerator = deviceEnumerator
+        self.errorRecoveryInterval = errorRecoveryInterval
+        self.errorRecoverySleep = errorRecoverySleep
+        self.reArmIdleOnWake = reArmIdleOnWake
         // The watchdog counts level-throttle ticks, so convert the
         // caller's duration into ticks at the throttle's fixed rate.
         let warnSeconds = Double(micSilenceWarnAfter.components.seconds)
@@ -430,16 +594,13 @@ public actor RecordingEngine {
         guard status == .idle || status == .error || status == .unsupported || status == .paused else {
             throw RecordingEngineError.alreadyRecording
         }
-        let previous = lowLatencyTranscription
-        lowLatencyTranscription = enabled
-        if status == .paused {
-            // Persist only this preference. Do not touch capture, the pause
-            // anchor, or its auto-resume deadline.
-            var settings = StenoSettings.load()
+        if status == .paused, let settingsStore {
+            // Save the preference while preserving the existing pause.
+            var settings = try settingsStore.load()
             settings.lowLatencyTranscription = enabled
-            do { try settings.save() }
-            catch { lowLatencyTranscription = previous; throw error }
+            try settingsStore.save(settings)
         }
+        lowLatencyTranscription = enabled
     }
 
     // MARK: - Public Commands
@@ -462,9 +623,21 @@ public actor RecordingEngine {
         device: String? = nil,
         systemAudio: Bool = false
     ) async throws -> Session {
+        lifecycleCommandsInFlight += 1
+        defer { lifecycleCommandsInFlight -= 1 }
+
+        // #109: an automatic recovery attempt can be suspended inside
+        // `bringUpPipelines` right now. Let it finish first, so it cannot
+        // resume after this start and leave a second pipeline running.
+        // Loops and attempts only start in `.error`, so from any other
+        // status this returns at once, unless an attempt that just
+        // brought the engine up is still finishing.
+        await cancelErrorRecoveryAndWait()
+
         guard status == .idle || status == .error || status == .unsupported else {
             throw RecordingEngineError.alreadyRecording
         }
+        lifecycleGeneration += 1
 
         // Reset backoff state on every entry into `.starting`. This is
         // a no-op when we came from `.idle` (a fresh `BackoffPolicy` is
@@ -519,14 +692,33 @@ public actor RecordingEngine {
     /// is non-fatal: we emit a transient error event and continue. The
     /// recording session is unaffected — settings persistence is a
     /// next-launch convenience, not a runtime requirement.
+    ///
+    /// No store means no persistence (#116). Only `RunCommand` hands the
+    /// engine a `FileSettingsStore`; tests construct engines without one
+    /// and so cannot reach the user's settings file at all.
     private func persistLastKnownAudioConfig(device: String?, systemAudio: Bool) async {
-        var settings = StenoSettings.load()
+        guard let settingsStore else { return }
+
+        var settings: StenoSettings
+        do {
+            settings = try settingsStore.load()
+        } catch {
+            // The file exists but could not be read. Writing here would
+            // mean writing defaults over settings the user still has, so
+            // report it and leave the file alone.
+            await emit(.error(
+                "Skipped saving last-known audio config: could not read settings: \(error)",
+                isTransient: true
+            ))
+            return
+        }
+
         settings.lastLocale = currentLocale.identifier(.bcp47)
         settings.lowLatencyTranscription = lowLatencyTranscription
         settings.lastDevice = device
         settings.lastSystemAudioEnabled = systemAudio
         do {
-            try settings.save()
+            try settingsStore.save(settings)
         } catch {
             await emit(.error("Failed to save last-known audio config: \(error)", isTransient: true))
         }
@@ -556,6 +748,9 @@ public actor RecordingEngine {
         device: String?,
         systemAudio: Bool
     ) async throws -> Session {
+        // Snapshot before anything can surrender. Read again at the tail
+        // to decide whether this rebuild is allowed to claim `.recording`.
+        let entryErrorEpoch = errorEpoch
         currentSession = session
         currentDevice = device
         currentLocale = locale
@@ -649,7 +844,18 @@ public actor RecordingEngine {
         // since `handleDisplayBecameAvailable()` refuses to act on a
         // pipeline that was never parked. The mic path never reaches
         // here in `.error`; it throws instead.
-        if status != .error {
+        //
+        // The test is the *epoch*, not the status. Gating on
+        // `status != .error` also blocked the bring-up that runs on wake
+        // out of a pre-existing `.error` (#109): the pipelines rebuild
+        // successfully, but the engine keeps reporting `error`, emits no
+        // `statusChanged` for any client to correct itself against, and
+        // never re-takes the power assertion — so the machine is free to
+        // sleep again while capture is live. Reaching this line is
+        // positive evidence that the pipelines are up, and an unchanged
+        // epoch says no new surrender happened on the way here, so the
+        // earlier error is resolved.
+        if errorEpoch == entryErrorEpoch {
             await setStatus(.recording)
         }
         return session
@@ -778,10 +984,8 @@ public actor RecordingEngine {
         // warning, requires explicit user resume. This closes the
         // privacy-violation path in plan-risk R-F where a corrupted /
         // unmigrated row could otherwise default to "resume into recording."
-        let mostRecent: Session?
-        do {
-            mostRecent = try await repository.mostRecentlyModifiedSession()
-        } catch {
+        switch await pauseAnchorState() {
+        case .unverifiable(let error):
             // Fail-safe: stay paused (engine `.idle`). The orphan sweep has
             // already committed (step 1). Surface a non-transient warning
             // whose message contains the exact `pause_state_unverifiable`
@@ -794,35 +998,32 @@ public actor RecordingEngine {
                 isTransient: false
             ))
             return nil
-        }
 
-        if let mostRecent {
-            let now = Date()
-            let pauseStillActive = mostRecent.pausedIndefinitely
-                || (mostRecent.pauseExpiresAt.map { $0 > now } ?? false)
-            if pauseStillActive {
-                // U10: restore the paused engine state from the persisted
-                // DB row. Re-arms the wall-clock timer for the remaining
-                // window (timed pauses) or stays paused indefinitely. The
-                // privacy invariant: we do NOT bring up pipelines.
-                await emit(.error(
-                    "Daemon-start: pause is still active (paused_indefinitely=\(mostRecent.pausedIndefinitely)" +
-                    ", pause_expires_at=\(mostRecent.pauseExpiresAt.map { String($0.timeIntervalSince1970) } ?? "nil"))" +
-                    " — restoring paused engine state",
-                    isTransient: false
-                ))
-                // Pre-populate locale + last-known device so a future
-                // resume bringup uses the same configuration.
-                currentLocale = mostRecent.locale
-                lastUsedDevice = device
-                lastUsedSystemAudio = systemAudio
-                await restorePausedState(
-                    sessionId: mostRecent.id,
-                    expiresAt: mostRecent.pauseExpiresAt,
-                    indefinite: mostRecent.pausedIndefinitely
-                )
-                return nil
-            }
+        case .active(let mostRecent):
+            // U10: restore the paused engine state from the persisted
+            // DB row. Re-arms the wall-clock timer for the remaining
+            // window (timed pauses) or stays paused indefinitely. The
+            // privacy invariant: we do NOT bring up pipelines.
+            await emit(.error(
+                "Daemon-start: pause is still active (paused_indefinitely=\(mostRecent.pausedIndefinitely)" +
+                ", pause_expires_at=\(mostRecent.pauseExpiresAt.map { String($0.timeIntervalSince1970) } ?? "nil"))" +
+                " — restoring paused engine state",
+                isTransient: false
+            ))
+            // Pre-populate locale + last-known device so a future
+            // resume bringup uses the same configuration.
+            currentLocale = mostRecent.locale
+            lastUsedDevice = device
+            lastUsedSystemAudio = systemAudio
+            await restorePausedState(
+                sessionId: mostRecent.id,
+                expiresAt: mostRecent.pauseExpiresAt,
+                indefinite: mostRecent.pausedIndefinitely
+            )
+            return nil
+
+        case .inactive:
+            break
         }
 
         await setStatus(.starting)
@@ -860,13 +1061,32 @@ public actor RecordingEngine {
 
     /// Stop recording and finalize the session.
     public func stop() async {
+        lifecycleCommandsInFlight += 1
+        defer { lifecycleCommandsInFlight -= 1 }
+
+        // #109: wait out an in-flight recovery attempt before anything
+        // else, so it cannot resume after this stop and claim
+        // `.recording`. The generation bump follows the wait and the
+        // guard: an attempt that failed while we waited has already put
+        // its anchor back, and the teardown below closes that row
+        // properly.
+        await cancelErrorRecoveryAndWait()
+
         // Allow stopping from `.recovering` too (U5): an in-flight
         // restart must be cancellable mid-backoff so user-initiated
         // teardown is not blocked by the wait.
+        //
+        // And from `.error` (#109). With automatic recovery retrying from
+        // `.error`, a stop that was a silent no-op there would be ignored
+        // and the next attempt would start recording again. From `.error`
+        // this runs the normal teardown: the anchor session row is closed,
+        // dedup and prune run, and the engine lands in `.idle`.
         guard status == .recording
             || status == .starting
             || status == .recovering
-            || status == .paused else { return }
+            || status == .paused
+            || status == .error else { return }
+        lifecycleGeneration += 1
 
         // U10: if we were paused, cancel the auto-resume timer and clear
         // pause-state markers. The DB anchor is left as-is (the user can
@@ -988,6 +1208,37 @@ public actor RecordingEngine {
         isStopping = false
     }
 
+    /// #76 Step 1 recovery: rebuild the production capture/transcription
+    /// graph in place, reusing the existing U5 restart machinery instead of
+    /// a synthetic health path. This restarts the mic pipeline and, when
+    /// system audio is enabled and not parked for no-display, the sys pipeline.
+    public func restartCaptureForHealthPulse(reason: String) async throws {
+        guard status == .recording || status == .recovering || status == .error else {
+            throw RecordingEngineError.notRecording
+        }
+        guard currentSession != nil else {
+            throw RecordingEngineError.notRecording
+        }
+
+        if micRestartTask == nil {
+            await scheduleMicRestart(reason: reason, errorCode: "health_pulse")
+        }
+        if isSystemAudioEnabled && !sysParkedAwaitingDisplay && sysRestartTask == nil {
+            await scheduleSysRestart(reason: reason, errorCode: "health_pulse")
+        }
+
+        let deadline = Date().addingTimeInterval(10)
+        while (micRestartTask != nil || sysRestartTask != nil) && Date() < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        if micRestartTask != nil || sysRestartTask != nil {
+            throw RecordingEngineError.audioSourceFailed("health pulse capture recovery timed out")
+        }
+        if status == .error {
+            throw RecordingEngineError.audioSourceFailed("health pulse capture recovery surrendered")
+        }
+    }
+
     /// List the machine's audio input devices.
     ///
     /// The names returned here are exactly what `start(device:)` accepts
@@ -1022,6 +1273,37 @@ public actor RecordingEngine {
     private func setStatus(_ newStatus: EngineStatus) async {
         let previous = status
         status = newStatus
+        // Counted, not compared: two surrenders in a row are two
+        // distinct events even though the status never moves. See
+        // `errorEpoch`.
+        if newStatus == .error {
+            errorEpoch += 1
+            // #109: remember when this error stretch began (a repeated
+            // surrender keeps the original start), reset the cause flag so
+            // the caller that surrendered for a permission reason can set
+            // it, and make sure a retry is scheduled.
+            errorEnteredAt = errorEnteredAt ?? nowProvider()
+            lastSurrenderWasPermission = false
+            armErrorRecoveryLoopIfNeeded()
+        } else {
+            // Only the LOOP is cancelled here, never an in-flight attempt:
+            // the attempt's own success path is what calls
+            // `setStatus(.recording)`.
+            errorRecoveryTask?.cancel()
+            errorRecoveryTask = nil
+            if newStatus == .recording || newStatus == .idle || newStatus == .paused {
+                errorEnteredAt = nil
+            }
+        }
+        // #113 review fix: any entry into `.error` clears the wake-retry
+        // flag by default. `reArmIdleAfterWake()`'s own catch block sets
+        // it back to `true` immediately after this call returns when
+        // IT was the cause, so the flag ends up `true` only for that one
+        // cause and `false` for every other path into `.error` (revoked
+        // permission, failed session creation outside a re-arm, etc).
+        if newStatus == .error {
+            wakeRearmFailed = false
+        }
         // U6: power assertion lifecycle. Take on entry into `.recording`,
         // release on every transition OUT of `.recording`. Idempotent in
         // both directions so concurrent rebuild paths can call freely
@@ -1397,6 +1679,7 @@ public actor RecordingEngine {
 
         await emit(.recoveryExhausted(reason: micOrScreenPermissionRevokedToken))
         await setStatus(.error)
+        lastSurrenderWasPermission = true
     }
 
     /// Compute a stable error code for backoff "same-error" tracking.
@@ -2072,6 +2355,7 @@ public actor RecordingEngine {
         if permissions.allGranted { return }
         if await permissionService.requestMicrophoneAccess() { return }
         await setStatus(.error)
+        lastSurrenderWasPermission = true
         let message = permissions.errorMessage ?? "Permissions denied"
         await emit(.error(message, isTransient: false))
         throw RecordingEngineError.permissionDenied(message)
@@ -2385,10 +2669,11 @@ public actor RecordingEngine {
             // The coordinator owns its own reentrance — multiple cross-session
             // passes can run in parallel; same-session collapse is the
             // coordinator's responsibility.
-            await coordinator.runPass(
+            let outcome = await coordinator.runPass(
                 sessionId: sessionId,
                 holdForSystemAudio: holdForSystemAudio
             )
+            await self.emitDuplicateMarkedEvents(sessionId: sessionId, pairs: outcome.markedPairs)
         }
         pendingDedupTriggers[sessionId] = task
     }
@@ -2398,6 +2683,21 @@ public actor RecordingEngine {
     /// AFTER the pass starts schedules a new task rather than racing).
     private func clearPendingDedupTrigger(sessionId: UUID) {
         pendingDedupTriggers[sessionId] = nil
+    }
+
+    /// Emit one `EngineEvent.duplicateMarked` per `MarkedPair` returned by
+    /// a dedup pass. Called from both the debounced trigger path and the
+    /// synchronous close-path `dedupAndMaybePrune`. Per-mark cadence (R3
+    /// in the brainstorm) — the TUI marks one entry per event.
+    private func emitDuplicateMarkedEvents(sessionId: UUID, pairs: [MarkedPair]) async {
+        for pair in pairs {
+            await emit(.duplicateMarked(
+                sessionId: sessionId,
+                micSequence: pair.micSequence,
+                sysSequence: pair.sysSequence,
+                method: pair.method
+            ))
+        }
     }
 
     // MARK: - U12 Empty-Session Prune
@@ -2438,7 +2738,8 @@ public actor RecordingEngine {
         //    anything the live passes deferred waiting for a lagging sys
         //    worker has to be judged now or stay behind the cursor forever.
         if let coordinator = dedupCoordinator {
-            _ = await coordinator.runPass(sessionId: sessionId, holdForSystemAudio: false)
+            let outcome = await coordinator.runPass(sessionId: sessionId, holdForSystemAudio: false)
+            await emitDuplicateMarkedEvents(sessionId: sessionId, pairs: outcome.markedPairs)
         }
 
         // Pruner is "disabled" sentinel: both thresholds at 0 means tests
@@ -2465,6 +2766,119 @@ public actor RecordingEngine {
         }
     }
 
+    /// The persisted pause anchor, which is the only durable record of
+    /// user intent to stop capturing.
+    ///
+    /// U10 writes `pause_expires_at` / `paused_indefinitely` onto the
+    /// session row, and that row outlives both the engine's in-memory
+    /// pause markers and the daemon process itself. Engine status alone
+    /// cannot stand in for it: `stop()` from `.paused`
+    /// clears the in-memory markers and lands in `.idle`, deliberately
+    /// leaving the row as-is, so a stopped-while-paused engine is
+    /// indistinguishable from a plainly stopped one until you read the row.
+    private enum PauseAnchorState {
+        /// The user is paused and capture must not resume on its own.
+        case active(Session)
+        /// No pause in force (no anchor, or a timed one that has expired).
+        case inactive
+        /// The anchor could not be read, so we cannot prove the user is
+        /// not paused. Callers must treat this as "stay stopped."
+        case unverifiable(Error)
+    }
+
+    /// Read the pause anchor. Shared by the daemon-start auto-start path
+    /// and the #111 wake re-arm so the two cannot drift apart — they are
+    /// the same question ("may this daemon begin capturing on its own?")
+    /// asked at two different moments.
+    private func pauseAnchorState() async -> PauseAnchorState {
+        let mostRecent: Session?
+        do {
+            mostRecent = try await repository.mostRecentlyModifiedSession()
+        } catch {
+            return .unverifiable(error)
+        }
+        guard let mostRecent else { return .inactive }
+        let now = nowProvider()
+        let stillActive = mostRecent.pausedIndefinitely
+            || (mostRecent.pauseExpiresAt.map { $0 > now } ?? false)
+        return stillActive ? .active(mostRecent) : .inactive
+    }
+
+    /// #111 — re-apply the always-on arm rule after a wake that found the
+    /// engine `.idle`.
+    ///
+    /// This is deliberately the *same* rule as daemon start rather than an
+    /// unconditional `start()`: the pause anchor is the privacy invariant
+    /// and it has to be honoured identically at both moments. A failure
+    /// here is not fatal; the engine stays where it is and the next wake
+    /// tries again.
+    private func reArmIdleAfterWake() async {
+        guard reArmIdleOnWake else { return }
+
+        switch await pauseAnchorState() {
+        case .active:
+            // The user paused. `stop()` cleared the in-memory markers but
+            // not the row, and the row is what counts. Staying idle here is
+            // the whole reason this path reads the DB instead of trusting
+            // engine state.
+            return
+
+        case .unverifiable(let error):
+            // Same posture as daemon start: unreadable is not permission.
+            // Carries the `pause_state_unverifiable` token so the existing
+            // U9/U10 health-warning surfaces match on it unchanged.
+            await emit(.error(
+                "pause_state_unverifiable: failed to read pause columns on wake" +
+                " (\(error.localizedDescription)). Capture stays stopped;" +
+                " explicit start required.",
+                isTransient: false
+            ))
+            return
+
+        case .inactive:
+            break
+        }
+
+        await emit(.recovering(reason: "wake:rearm-from-idle"))
+
+        // #113 review fix: the anchor read and the emit above both
+        // suspend, and the actor can run another sleep (or a client
+        // command) meanwhile. `handleSystemDidWake` cleared `gapStartedAt`
+        // before calling here, so a non-nil value means the system has
+        // gone back to sleep since this wake; starting now would bring
+        // capture up, and take the power assertion, after that sleep's
+        // teardown. The next wake re-runs this rule.
+        guard gapStartedAt == nil,
+              status == .idle || (status == .error && wakeRearmFailed) else {
+            return
+        }
+
+        do {
+            try await start(
+                locale: currentLocale,
+                device: lastUsedDevice,
+                systemAudio: lastUsedSystemAudio
+            )
+        } catch {
+            // `start()` has already set `.error` (or `.unsupported`) and
+            // emitted its own detail. Report the re-arm attempt as
+            // transient — the next wake retries, and on `.unsupported` the
+            // status itself is the durable signal.
+            await emit(.error(
+                "Re-arm after wake failed: \(error.localizedDescription)",
+                isTransient: true
+            ))
+            // #113 review fix: `setStatus(.error)` (called inside the
+            // failed `start()`) already reset this to `false`. Set it
+            // back to `true` here, after the fact, so `handleSystemDidWake`
+            // knows THIS `.error` came from a re-arm attempt and retries
+            // on the next wake instead of going dark.
+            if status == .error {
+                wakeRearmFailed = true
+            }
+        }
+    }
+
     // MARK: - U6 Sleep/Wake Handlers
 
     /// Called on `kIOMessageSystemWillSleep` (wired via
@@ -2482,12 +2896,23 @@ public actor RecordingEngine {
     ///
     /// Cleanup is unconditional — runs even from `.error` state.
     public func handleSystemWillSleep() async {
+        lifecycleCommandsInFlight += 1
+        defer { lifecycleCommandsInFlight -= 1 }
+
         // U10: while paused, no audio is being captured and no power
         // assertion is held. Nothing to drain. The pause timer keeps
         // running through sleep (DispatchWallTime-based).
         if status == .paused {
             return
         }
+
+        // #109: the recovery timer must not fire across the sleep (the
+        // status does not change here when already `.error`, so
+        // `setStatus` would not cancel it), and an attempt suspended
+        // mid-bring-up must finish before the teardown below, or it would
+        // resume after it with capture running. Wake re-arms the loop.
+        await cancelErrorRecoveryAndWait()
+        lifecycleGeneration += 1
 
         // Stamp the gap moment before tearing anything down so the wake
         // handler can compute the elapsed time accurately.
@@ -2504,22 +2929,7 @@ public actor RecordingEngine {
         // (1) Stop pipelines and confirm stopped. Each `await` returns
         // only after the underlying handle / closure has finished its
         // teardown.
-        recognizerTask?.cancel()
-        recognizerTask = nil
-        await micRecognizerHandle?.stop()
-        micRecognizerHandle = nil
-        await micStopClosure?()
-        micStopClosure = nil
-
-        systemRecognizerTask?.cancel()
-        systemRecognizerTask = nil
-        await sysRecognizerHandle?.stop()
-        sysRecognizerHandle = nil
-        await systemAudioSource?.stop()
-        systemAudioSource = nil
-
-        levelThrottleTask?.cancel()
-        levelThrottleTask = nil
+        await tearDownCapturePipelines()
 
         // (2) Release the power assertion AFTER pipelines confirm
         // stopped. Releasing is idempotent — the .recording -> .recovering
@@ -2543,6 +2953,11 @@ public actor RecordingEngine {
     /// (reuse) or a fresh one (rollover). Re-acquires the power
     /// assertion via the `.recording` status transition.
     public func handleSystemDidWake() async {
+        // #109: willSleep cancelled the recovery loop. Every exit below
+        // re-arms it if the engine is still in `.error`, whether the wake
+        // had nothing to rebuild or the rebuild surrendered again.
+        defer { armErrorRecoveryLoopIfNeeded() }
+
         // No-op safety: if we never entered `.recording` (e.g., engine
         // was idle before sleep, paused, or error-with-no-session), we
         // have nothing to bring back up. This guards the test scenario
@@ -2561,14 +2976,101 @@ public actor RecordingEngine {
             return
         }
 
-        guard let session = currentSession else {
-            // Status was non-.recording at sleep-time (e.g. error). Stay
-            // wherever we are; the engine-recovery path (plan "Engine-state
-            // recovery from `error`") drives a re-attempt elsewhere.
+        // #111: `.idle` is reachable only from `stop()`, and nothing else
+        // ever leaves it — the `guard let session` below is exactly where an
+        // idle engine used to end its wake, because `stop()` nils
+        // `currentSession`. Under always-on (#32) a `stop` from any client
+        // would therefore disable capture for the life of the daemon
+        // process. A wake re-applies the same arm rule the daemon-start path
+        // runs. Checked before the session guard because an idle engine has
+        // no session by construction.
+        // #113 review fix: also retry from `.error` when THIS is a
+        // failed re-arm attempt's own error (`wakeRearmFailed`), not just
+        // from `.idle`. Without the second half of this condition, a
+        // re-arm that itself threw (e.g. a transient permission or
+        // session-creation failure right after wake) parked the engine
+        // in `.error` — which this check didn't cover — and every later
+        // wake silently gave up instead of retrying, contradicting
+        // `reArmIdleAfterWake`'s own "next wake tries again" comment.
+        // `.error` states from other causes (revoked permission, etc.)
+        // leave `wakeRearmFailed == false` and are correctly excluded.
+        if status == .idle || (status == .error && wakeRearmFailed) {
+            await reArmIdleAfterWake()
+            scheduleWakeHealthPulseIfRecording()
             return
         }
 
+        guard let session = currentSession else {
+            // No session to rebuild around. A surrender into `.error`
+            // deliberately keeps `currentSession` (see its declaration),
+            // so reaching here means the session was closed by `stop()`,
+            // `pause()`, or a `cleanup()` — there is nothing to resume
+            // and an explicit `start` is required.
+            return
+        }
+
+        // A wake is a full rebuild, so it gets a full retry budget, for
+        // the same reason `start()` and `resume()` reset here: a prior
+        // surrender leaves `isExhausted == true`, and the first
+        // post-wake hiccup would short-circuit straight back to
+        // `recoveryExhausted` against a budget spent before the sleep.
+        micBackoff = BackoffPolicy()
+        sysBackoff = BackoffPolicy()
+
         let gap = nowProvider().timeIntervalSince(gapStarted)
+        _ = await rebuildAfterGap(
+            session: session,
+            gap: gap,
+            reasonPrefix: "wake",
+            failureLabel: "Wake"
+        )
+        scheduleWakeHealthPulseIfRecording()
+    }
+
+    /// #76: a wake that brought capture back up asks for one real-audio
+    /// health pulse. The relay drops it unless automatic pulses are opted
+    /// in, and the coordinator debounces it.
+    private func scheduleWakeHealthPulseIfRecording() {
+        if status == .recording {
+            healthPulseTrigger(.wakeFromSleep)
+        }
+    }
+
+    /// Rebuild both pipelines around `session` after a gap in capture,
+    /// letting the U6 heal rule choose between reusing the session and
+    /// rolling it over. Shared by the wake path and #109's recovery
+    /// attempts, so both make the same decisions and emit the same events.
+    ///
+    /// - Parameters:
+    ///   - session: the session to rebuild around (the recovery anchor).
+    ///   - gap: seconds without capture, fed to the heal rule.
+    ///   - reasonPrefix: prefix of the `.recovering(reason:)` event,
+    ///     `"<prefix>:gap=<N>s"`. `"wake"` reproduces the wake reason.
+    ///   - failureLabel: leads the failure messages. `"Wake"` reproduces
+    ///     the wake path's strings.
+    /// - Returns: the session this rebuild targeted: the original on
+    ///   reuse, the fresh one on rollover, or the original if the fresh
+    ///   session could not be opened.
+    @discardableResult
+    private func rebuildAfterGap(
+        session: Session,
+        gap: TimeInterval,
+        reasonPrefix: String,
+        failureLabel: String
+    ) async -> Session {
+        gapRebuildInFlight = true
+        defer { gapRebuildInFlight = false }
+        let entryGeneration = lifecycleGeneration
+        var target = session
+
+        // A gap rebuild is a full rebuild, so it gets a full retry budget,
+        // for the same reason `start()` and `resume()` reset here: a prior
+        // surrender leaves `isExhausted == true`, and the first
+        // post-rebuild hiccup would short-circuit straight back to
+        // `recoveryExhausted` against a budget spent before the gap.
+        micBackoff = BackoffPolicy()
+        sysBackoff = BackoffPolicy()
+
         let currentDeviceUID = captureDeviceUID(observed: deviceUIDProvider())
         let outcome = HealRule.decide(
             gap: gap,
@@ -2577,12 +3079,12 @@ public actor RecordingEngine {
             thresholdSeconds: healThresholdSeconds
         )
 
-        await emit(.recovering(reason: "wake:gap=\(Int(gap.rounded()))s"))
+        await emit(.recovering(reason: "\(reasonPrefix):gap=\(Int(gap.rounded()))s"))
 
         switch outcome {
         case .reuseSession(let healMarker):
             // Stage the heal marker for the first segment of each
-            // rebuilt pipeline so the post-wake transcription carries
+            // rebuilt pipeline so the post-gap transcription carries
             // the U2-schema `heal_marker` annotation.
             pendingMicHealMarker = healMarker
             pendingSysHealMarker = healMarker
@@ -2600,7 +3102,7 @@ public actor RecordingEngine {
                 // bringUpPipelines transitions to .error on failure and
                 // emits a non-transient error event.
                 await emit(.error(
-                    "Wake (reuse) bring-up failed: \(error.localizedDescription)",
+                    "\(failureLabel) (reuse) bring-up failed: \(error.localizedDescription)",
                     isTransient: false
                 ))
             }
@@ -2609,10 +3111,11 @@ public actor RecordingEngine {
             // Close current session as `interrupted`. Use the same
             // path orphan-sweep uses (sweepActiveOrphans then
             // openFreshSession) since the active session is effectively
-            // an "orphan" of the pre-sleep capture.
+            // an "orphan" of the pre-gap capture.
             do {
                 let sweptIds = try await repository.sweepActiveOrphans()
                 let fresh = try await repository.openFreshSession(locale: currentLocale)
+                target = fresh
                 // U12: prune the just-closed session(s) if empty. Done
                 // AFTER opening the fresh session so the new session is
                 // already in place when the prune commits. The new
@@ -2632,12 +3135,208 @@ public actor RecordingEngine {
                 await emit(.healed(gapSeconds: gap))
             } catch {
                 await emit(.error(
-                    "Wake (rollover) failed: \(error.localizedDescription)",
+                    "\(failureLabel) (rollover) failed: \(error.localizedDescription)",
                     isTransient: false
                 ))
                 await setStatus(.error)
             }
         }
+
+        // #109: keep the recovery anchor through a failed bring-up.
+        // `bringUpPipelines`' mic-failure path runs `cleanup()`, which
+        // drops `currentSession`, so without this one failed attempt would
+        // end every later retry. The row is still `active` in the
+        // repository, and the surrender contract (see `currentSession`)
+        // is that `.error` keeps its session. Skipped when a lifecycle
+        // command ran meanwhile: a `stop()` or `pause()` that landed
+        // during a wake rebuild closed the session on purpose, and
+        // bringing it back would let the timer record again. Also skipped
+        // with recovery switched off, so interval 0 keeps a failed wake's
+        // earlier behavior (no session) exactly.
+        if errorRecoveryInterval > .zero
+            && status == .error
+            && currentSession == nil
+            && lifecycleGeneration == entryGeneration {
+            currentSession = target
+        }
+        return target
+    }
+
+    /// Stop both capture pipelines and wait until they have stopped:
+    /// recognizer consumers, recognizer handles, the mic source, the
+    /// system-audio source, and the level throttle. Each `await` returns
+    /// only after the underlying handle or closure has finished its
+    /// teardown. Shared by `handleSystemWillSleep()` and #109's recovery
+    /// attempt, which must clear whatever pipeline survived a one-sided
+    /// surrender before rebuilding both.
+    private func tearDownCapturePipelines() async {
+        recognizerTask?.cancel()
+        recognizerTask = nil
+        await micRecognizerHandle?.stop()
+        micRecognizerHandle = nil
+        await micStopClosure?()
+        micStopClosure = nil
+
+        systemRecognizerTask?.cancel()
+        systemRecognizerTask = nil
+        await sysRecognizerHandle?.stop()
+        sysRecognizerHandle = nil
+        await systemAudioSource?.stop()
+        systemAudioSource = nil
+
+        levelThrottleTask?.cancel()
+        levelThrottleTask = nil
+    }
+
+    // MARK: - #109 Automatic recovery from `.error`
+
+    /// What asked for a recovery attempt. Only the timer is gated on the
+    /// cause of the surrender; both share the rate limit.
+    private enum ErrorRecoveryTrigger: String {
+        case timer
+        case deviceChange = "device-change"
+    }
+
+    /// Start the recovery timer if it should be running and is not. Sync
+    /// so it can run from a `defer`.
+    private func armErrorRecoveryLoopIfNeeded() {
+        guard errorRecoveryInterval > .zero,
+              errorRecoveryTask == nil,
+              status == .error else { return }
+        errorRecoveryTask = Task { [weak self] in
+            await self?.runErrorRecoveryLoop()
+        }
+    }
+
+    /// Sleep one interval, attempt, repeat, until cancelled. Cancellation
+    /// arrives from `setStatus` when the engine leaves `.error`, or from
+    /// `cancelErrorRecoveryAndWait()`.
+    private func runErrorRecoveryLoop() async {
+        repeat {
+            do {
+                try await errorRecoverySleep(errorRecoveryInterval)
+            } catch {
+                return
+            }
+            if Task.isCancelled { return }
+            await attemptErrorRecovery(trigger: .timer)
+        } while !Task.isCancelled
+    }
+
+    /// Cancel the recovery loop and any in-flight attempt, and wait for
+    /// both to unwind. Once this returns, the caller's own teardown cleans
+    /// up whatever the attempt built, and the attempt can no longer
+    /// overtake it.
+    ///
+    /// Each task stays in its slot while this waits, and a slot is cleared
+    /// only after its task has finished (and only if it still holds that
+    /// task). So a second command that arrives meanwhile (socket commands
+    /// run concurrently) finds the same tasks and waits for the same
+    /// attempt, instead of finding empty slots, acting at once, and being
+    /// overtaken by the attempt's bring-up tail.
+    ///
+    /// Repeats while either slot is non-nil. It terminates: while the old
+    /// loop still holds its slot, a failed attempt cannot arm another
+    /// loop, and a loop armed after a success followed by a new surrender
+    /// only sleeps, because the caller holds `lifecycleCommandsInFlight`
+    /// and no attempt can start. Must never be reached from inside an
+    /// attempt, or it would wait on its own task.
+    private func cancelErrorRecoveryAndWait() async {
+        while errorRecoveryTask != nil || errorRecoveryAttemptTask != nil {
+            let loop = errorRecoveryTask
+            let attempt = errorRecoveryAttemptTask
+            loop?.cancel()
+            attempt?.cancel()
+            await loop?.value
+            await attempt?.value
+            if errorRecoveryTask == loop { errorRecoveryTask = nil }
+            if errorRecoveryAttemptTask == attempt { errorRecoveryAttemptTask = nil }
+        }
+    }
+
+    private var errorRecoveryIntervalSeconds: TimeInterval {
+        let comps = errorRecoveryInterval.components
+        return TimeInterval(comps.seconds) + TimeInterval(comps.attoseconds) / 1e18
+    }
+
+    /// Whether a recovery attempt may run right now, excluding the mic
+    /// preflight. Read before and again after the preflight's `await`,
+    /// since the actor can be re-entered across it.
+    private func errorRecoveryAllowed(trigger: ErrorRecoveryTrigger) -> Bool {
+        guard errorRecoveryInterval > .zero,
+              lifecycleCommandsInFlight == 0,
+              status == .error,
+              !isStopping,
+              gapStartedAt == nil,
+              errorRecoveryAttemptTask == nil,
+              !gapRebuildInFlight,
+              micRestartTask == nil,
+              sysRestartTask == nil else { return false }
+        // No anchor means the error came from a failure before any session
+        // existed, and an explicit `start` is required. Daemon start can
+        // reach `.error` (orphan-sweep failure) BEFORE its privacy-critical
+        // pause-state check, so opening a session here could record
+        // through a persisted pause (plan risk R-F).
+        guard currentSession != nil else { return false }
+        if trigger == .timer && lastSurrenderWasPermission { return false }
+        // One attempt per interval, whichever trigger fires. This is what
+        // keeps headset renegotiation churn (#118) to one rebuild.
+        if let last = lastErrorRecoveryAttemptAt,
+           nowProvider().timeIntervalSince(last) < errorRecoveryIntervalSeconds {
+            return false
+        }
+        return true
+    }
+
+    /// One bounded attempt to leave `.error` with a full rebuild around
+    /// the surviving session, through the same helper as wake. U5's
+    /// restart path cannot do this: `beginRecovering` does not leave
+    /// `.error` and `maybeRestoreRecordingStatus` refuses to act in it.
+    ///
+    /// Silent when it declines: it is asked every interval, so the early
+    /// returns log nothing. The only events are the helper's.
+    private func attemptErrorRecovery(trigger: ErrorRecoveryTrigger) async {
+        guard errorRecoveryAllowed(trigger: trigger),
+              let anchor = currentSession else { return }
+
+        // A revoked microphone grant can surface at bring-up as a generic
+        // audio-source failure, so the cause flag alone does not catch it.
+        // `checkPermissions()` reads the recorded answer and never prompts.
+        let permissions = await permissionService.checkPermissions()
+        guard permissions.microphoneGranted, !Task.isCancelled else { return }
+
+        guard errorRecoveryAllowed(trigger: trigger),
+              currentSession?.id == anchor.id else { return }
+
+        lastErrorRecoveryAttemptAt = nowProvider()
+        let task: Task<Void, Never> = Task { [weak self] in
+            await self?.runErrorRecoveryAttempt(anchor: anchor, trigger: trigger)
+        }
+        errorRecoveryAttemptTask = task
+        await task.value
+        if errorRecoveryAttemptTask == task {
+            errorRecoveryAttemptTask = nil
+        }
+    }
+
+    private func runErrorRecoveryAttempt(anchor: Session, trigger: ErrorRecoveryTrigger) async {
+        // Clear whatever pipeline survived the surrender (for example the
+        // system pipeline after a mic-side surrender) so the rebuild does
+        // not leave two running.
+        await tearDownCapturePipelines()
+        // A lifecycle command that cancelled this attempt during the
+        // teardown is waiting for it and owns what happens next. Opening
+        // the mic now would only hand that command a pipeline to undo.
+        guard !Task.isCancelled else { return }
+
+        let now = nowProvider()
+        let gap = now.timeIntervalSince(errorEnteredAt ?? now)
+        await rebuildAfterGap(
+            session: anchor,
+            gap: gap,
+            reasonPrefix: "error-recovery:\(trigger.rawValue)",
+            failureLabel: "Error recovery"
+        )
     }
 
     // MARK: - U7 Device-Change Handler
@@ -2675,6 +3374,17 @@ public actor RecordingEngine {
         // active recording are uninteresting (no pipeline to
         // rebuild). Same gating as recognizer-error.
         if isStopping || status == .stopping || status == .idle {
+            return
+        }
+        // #109: in `.error` the U5 path below can only re-surrender (its
+        // policy is exhausted), emitting another `recoveryExhausted` and
+        // changing nothing. A full rebuild is the only way out, and a new
+        // device or a re-plugged mic is a good moment to try one. The rate
+        // limit inside keeps headset renegotiation churn (#118) to one
+        // rebuild per interval. With the interval disabled, device changes
+        // in `.error` behave exactly as before.
+        if status == .error && errorRecoveryInterval > .zero {
+            await attemptErrorRecovery(trigger: .deviceChange)
             return
         }
         // Drop duplicates while a mic restart is already running —
@@ -2738,6 +3448,9 @@ public actor RecordingEngine {
             // Cheap re-tap path — restart already ran via U5 (which
             // staged its own `after_gap:Ns` heal marker). No heal-rule
             // invocation, no session boundary change.
+            if status == .recording {
+                healthPulseTrigger(.defaultInputChanged)
+            }
             return
         }
 
@@ -2795,6 +3508,10 @@ public actor RecordingEngine {
                 ))
             }
         }
+
+        if status == .recording {
+            healthPulseTrigger(.defaultInputChanged)
+        }
     }
 
     /// The UID of the device the mic pipeline is actually capturing from.
@@ -2843,6 +3560,9 @@ public actor RecordingEngine {
     ///   to fire `resume()` after this many seconds. The timer survives
     ///   sleep (`DispatchWallTime`). `nil` → indefinite pause, no timer.
     public func pause(autoResumeSeconds: TimeInterval?) async throws {
+        lifecycleCommandsInFlight += 1
+        defer { lifecycleCommandsInFlight -= 1 }
+
         // Allowed-from gate. From `.recording`, `.recovering`, or `.error`:
         // valid pause entry (R3 — pause is always available, even from a
         // surrendered engine). From `.paused`/`.starting`/`.stopping`/
@@ -2853,6 +3573,17 @@ public actor RecordingEngine {
         if pauseInProgress { throw RecordingEngineError.notRecording }
         pauseInProgress = true
         defer { pauseInProgress = false }
+
+        // #109: wait out an in-flight recovery attempt so it cannot
+        // resume after the pause and start capturing (privacy). The wait
+        // can change the status (the attempt may have reached
+        // `.recording`, or failed back into `.error`), so the gate is
+        // checked again afterwards.
+        await cancelErrorRecoveryAndWait()
+        guard status == .recording || status == .recovering || status == .error else {
+            throw RecordingEngineError.notRecording
+        }
+        lifecycleGeneration += 1
 
         // Cluster-4 review fix: if a `demarcate()` call was queued during
         // `.recovering` (pendingDemarcate=true) and the user pauses
@@ -2982,10 +3713,13 @@ public actor RecordingEngine {
     /// clears persisted pause state on the anchor session row, opens a
     /// fresh active session, and brings up pipelines around it.
     public func resume() async throws {
+        lifecycleCommandsInFlight += 1
+        defer { lifecycleCommandsInFlight -= 1 }
         guard status == .paused else {
             throw RecordingEngineError.notRecording
         }
         if pauseInProgress { throw RecordingEngineError.notRecording }
+        lifecycleGeneration += 1
         pauseInProgress = true
         defer { pauseInProgress = false }
 
@@ -3402,6 +4136,7 @@ extension RecordingEngine {
 
         await emit(.recoveryExhausted(reason: micOrScreenPermissionRevokedToken))
         await setStatus(.error)
+        lastSurrenderWasPermission = true
     }
 
     /// #42: park the sys pipeline because no display is attached.

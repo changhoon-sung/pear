@@ -126,6 +126,21 @@ type TranscriptEntry struct {
 	// renderer prefixes the segment text with "Speaker N: " where N is
 	// the per-session first-seen ordinal kept in Model.speakerOrder.
 	SpeakerID string
+
+	// SessionID stamped at receipt time so a late `dedup` event can be
+	// matched on the composite `(SessionID, SeqNum)` key. m.entries is
+	// not cleared on session change (entries from prior sessions stay in
+	// the timeline), and sequenceNumber is unique only within a session
+	// (`UNIQUE(sessionId, sequenceNumber)` per the schema), so a SeqNum-
+	// only match would risk cross-session collisions for the always-on
+	// flow. Boundary markers don't have a session — leave empty.
+	SessionID string
+
+	// Duplicate is set when a `dedup` event marks this entry as a
+	// duplicate of a sys segment. DuplicateOfSeq carries the canonical
+	// sys segment's sequence number for the inline `↪ dup of #N` hint.
+	Duplicate      bool
+	DuplicateOfSeq int
 }
 
 // TopicDisplay holds a topic for display in the topic panel.
@@ -159,6 +174,12 @@ type Model struct {
 	deviceName   string
 	systemAudio  bool
 	devices      []string
+
+	// The TUI automatically asks the daemon to run one real speaker-to-mic
+	// health pulse after it attaches to an active recording session.
+	healthPulseTriggered       bool
+	healthPulseRetryPending    bool
+	healthPulseRestartAttempts int
 
 	// Pause state (U9 / U10 wire)
 	pauseExpiresAt     *time.Time // nil for indefinite or not-paused
@@ -271,6 +292,19 @@ type Model struct {
 	// errors. `e` keybind toggles a modal that lists them with timestamps.
 	errorHistory   []ErrorEntry
 	showErrorModal bool
+
+	// Duplicate-visibility toggle (`d` keybind). false = show marked
+	// entries dim + struck through (default); true = hide them from the
+	// timeline entirely. Per-TUI-session, not persisted across restarts.
+	hideDuplicates bool
+
+	// pendingDedup holds `dedup` events that arrived before their segment.
+	// The daemon broadcasts to subscribers concurrently, so a dedup event
+	// can overtake the segment it refers to. Later dedup passes skip rows
+	// already marked, so a dropped event would never be re-sent. Keyed by
+	// (sessionID, seqNum); value is the sys sequence number. Bounded by
+	// maxPendingDedup.
+	pendingDedup map[dedupKey]int
 
 	// Pause-hint flash (U9): "press p to resume first" shown after a
 	// spacebar press while paused. Set by the key handler, cleared by
@@ -437,6 +471,50 @@ func devicesCmd(client *daemon.Client) tea.Cmd {
 			return DaemonEventErrorMsg{Err: err}
 		}
 		return DevicesResponseMsg{Response: resp}
+	}
+}
+
+// healthPulseCmd asks the daemon to run the real speaker-to-mic health pulse.
+func healthPulseCmd(client *daemon.Client, allowDaemonRestart bool) tea.Cmd {
+	return func() tea.Msg {
+		resp, err := client.SendCommand(daemon.HealthPulseCmd())
+		if err != nil {
+			return HealthPulseResponseMsg{
+				Response: daemon.Response{
+					OK:    false,
+					Error: err.Error(),
+				},
+				AllowDaemonRestart: allowDaemonRestart,
+			}
+		}
+		return HealthPulseResponseMsg{
+			Response:           resp,
+			AllowDaemonRestart: allowDaemonRestart,
+		}
+	}
+}
+
+func restartDaemonForHealthPulseCmd() tea.Cmd {
+	return func() tea.Msg {
+		mgr := daemon.NewManager()
+		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		defer cancel()
+
+		if err := mgr.Restart(ctx); err != nil {
+			return DaemonConnectErrorMsg{Err: err}
+		}
+
+		sockPath := daemon.SocketPath()
+		client, err := daemon.Connect(sockPath)
+		if err != nil {
+			return DaemonConnectErrorMsg{Err: err}
+		}
+		evClient, err := daemon.Connect(sockPath)
+		if err != nil {
+			client.Close()
+			return DaemonConnectErrorMsg{Err: err}
+		}
+		return DaemonConnectedMsg{Client: client, EvClient: evClient}
 	}
 }
 
@@ -651,13 +729,20 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.reconnecting = false
 		m.reconnectAttempt = 0
 		m.statusText = "Connected"
-		// Subscribe on event client, fetch status/devices on command client
-		return m, tea.Batch(
+		// Subscribe on event client, fetch status/devices on command client.
+		cmds := []tea.Cmd{
 			subscribeCmd(m.evClient),
 			statusCmd(m.client),
 			devicesCmd(m.client),
 			openStoreCmd(),
-		)
+		}
+		if m.healthPulseRetryPending {
+			m.healthPulseRetryPending = false
+			m.errorMessage = "Retrying health pulse..."
+			m.errorTransient = true
+			cmds = append(cmds, healthPulseCmd(m.client, false))
+		}
+		return m, tea.Batch(cmds...)
 
 	case DaemonConnectErrorMsg:
 		m.resetLevelMeters()
@@ -743,11 +828,59 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// U10: status response carries pause-state on every status fetch
 		// so a freshly-connected TUI sees the truth immediately.
 		m.applyPauseFields(r.Paused, r.PausedIndefinitely, r.PauseExpiresAt)
+		// Only pulse on attach when the daemon's automatic-pulse opt-in is
+		// on. A pulse speaks out loud and, on failure, restarts the
+		// recording daemon, so it must not fire on every TUI launch by
+		// default. `h` still runs one on demand.
+		automatic := r.HealthPulseAutomatic != nil && *r.HealthPulseAutomatic
+		if automatic && !m.healthPulseTriggered && m.recording && m.sessionID != "" && m.client != nil {
+			m.healthPulseTriggered = true
+			m.healthPulseRetryPending = false
+			m.healthPulseRestartAttempts = 0
+			m.errorMessage = "Running health pulse..."
+			m.errorTransient = true
+			return m, healthPulseCmd(m.client, true)
+		}
 		return m, nil
 
 	case DevicesResponseMsg:
 		if msg.Response.Devices != nil {
 			m.devices = msg.Response.Devices
+		}
+		return m, nil
+
+	case HealthPulseResponseMsg:
+		r := msg.Response
+		if shouldRestartForHealthPulse(r, msg.AllowDaemonRestart, m.healthPulseRestartAttempts) {
+			m.healthPulseRestartAttempts++
+			m.healthPulseRetryPending = true
+			m.connected = false
+			m.statusText = "Restarting daemon for health pulse..."
+			m.errorMessage = "Health pulse failed; restarting daemon once..."
+			m.errorTransient = true
+			if m.client != nil {
+				m.client.Close()
+				m.client = nil
+			}
+			if m.evClient != nil {
+				m.evClient.Close()
+				m.evClient = nil
+			}
+			return m, restartDaemonForHealthPulseCmd()
+		}
+		if r.HealthPulseOK != nil {
+			message := r.Error
+			if message == "" {
+				message = "HEALTH_PULSE_FAILED"
+			}
+			return m, m.applyHealthPulseResult(*r.HealthPulseOK, message)
+		}
+		if !r.OK {
+			msg := r.Error
+			if msg == "" {
+				msg = "HEALTH_PULSE_FAILED"
+			}
+			return m, m.applyHealthPulseResult(false, msg)
 		}
 		return m, nil
 
@@ -1076,6 +1209,43 @@ func (m *Model) resetSpeakerOrder() {
 	m.speakerOrder = nil
 }
 
+// markEntryDuplicate flags the entry matching (sessionID, seqNum) as a
+// duplicate of dupOfSeq. Silently no-ops if no entry matches — the
+// `dedup` event is late-arrival (~5s after segment) and the entry may
+// have left memory or never arrived (R4 / AE2 in the brainstorm).
+func (m *Model) markEntryDuplicate(sessionID string, seqNum, dupOfSeq int) bool {
+	// Scan newest-first: dedup events refer to segments finalized a few
+	// seconds earlier, and m.entries grows across sessions.
+	for i := len(m.entries) - 1; i >= 0; i-- {
+		if m.entries[i].SessionID == sessionID && m.entries[i].SeqNum == seqNum {
+			m.entries[i].Duplicate = true
+			m.entries[i].DuplicateOfSeq = dupOfSeq
+			return true
+		}
+	}
+	return false
+}
+
+// dedupKey identifies a transcript entry across sessions.
+type dedupKey struct {
+	sessionID string
+	seqNum    int
+}
+
+// maxPendingDedup bounds pendingDedup. Events for segments that never
+// arrive (for example from a session this TUI never saw) would otherwise
+// accumulate forever.
+const maxPendingDedup = 256
+
+// rememberPendingDedup stores a dedup event whose segment has not arrived
+// yet, so the segment handler can apply it on arrival.
+func (m *Model) rememberPendingDedup(sessionID string, seqNum, dupOfSeq int) {
+	if m.pendingDedup == nil || len(m.pendingDedup) >= maxPendingDedup {
+		m.pendingDedup = make(map[dedupKey]int)
+	}
+	m.pendingDedup[dedupKey{sessionID, seqNum}] = dupOfSeq
+}
+
 // handleEvent processes a daemon event and returns any resulting command.
 //
 // Event types (mirrored from EventBroadcaster.swift):
@@ -1108,9 +1278,16 @@ func (m *Model) handleEvent(ev daemon.Event) tea.Cmd {
 			Source:    ev.Source,
 			Timestamp: ts,
 			SpeakerID: ev.SpeakerID,
+			SessionID: ev.SessionID,
 		}
 		if ev.SequenceNumber != nil {
 			entry.SeqNum = *ev.SequenceNumber
+			key := dedupKey{entry.SessionID, entry.SeqNum}
+			if dupOf, ok := m.pendingDedup[key]; ok {
+				entry.Duplicate = true
+				entry.DuplicateOfSeq = dupOf
+				delete(m.pendingDedup, key)
+			}
 		}
 		// If the segment carries a speaker UUID (live diarization path
 		// once the daemon is wired up), fold it into the per-session
@@ -1148,6 +1325,13 @@ func (m *Model) handleEvent(ev daemon.Event) tea.Cmd {
 			m.recording = *ev.Recording
 			if m.recording {
 				m.statusText = "Recording"
+				// #109: the daemon is the authority on leaving `error`.
+				// Once it reports recording, a surrender's text is stale.
+				// Unconditional, matching the menu-bar app: a wake out of
+				// `error` emits `recovering:` first, so by the time this
+				// arrives the model already reads `recovering`.
+				m.errorMessage = ""
+				m.errorTransient = false
 				m.engineStatus = StatusRecording
 				// Successful recording resumes clear permission-revoked.
 				m.permissionRevoked = false
@@ -1168,6 +1352,21 @@ func (m *Model) handleEvent(ev daemon.Event) tea.Cmd {
 		// U10's dedicated pause-state event — applyPauseFields handles
 		// the indefinite / finite split and the resume transition.
 		m.applyPauseFields(ev.Paused, ev.PausedIndefinitely, ev.PauseExpiresAt)
+
+	case "dedup":
+		// Late-arrival event (~5s after the matching `segment`) marking
+		// a mic entry as a duplicate of a sys entry. Composite key on
+		// (SessionID, SeqNum) — m.entries persists across session
+		// boundaries, and sequenceNumber is only unique per session.
+		// Silently drop on miss (R4 / AE2): entry may have scrolled off
+		// in a long session, been replaced by a fresh launch, or this
+		// could be an event for a session not represented in memory.
+		if ev.SequenceNumber == nil || ev.DuplicateOfSequence == nil {
+			return nil
+		}
+		if !m.markEntryDuplicate(ev.SessionID, *ev.SequenceNumber, *ev.DuplicateOfSequence) {
+			m.rememberPendingDedup(ev.SessionID, *ev.SequenceNumber, *ev.DuplicateOfSequence)
+		}
 
 	case "model_processing":
 		if ev.ModelProcessing != nil {
@@ -1197,6 +1396,17 @@ func (m *Model) handleEvent(ev daemon.Event) tea.Cmd {
 			}
 		}
 		return nil
+
+	case "health_pulse":
+		if ev.HealthPulseOK != nil && *ev.HealthPulseOK {
+			return m.applyHealthPulseResult(true, ev.Message)
+		}
+
+		msg := ev.Message
+		if msg == "" {
+			msg = "HEALTH_PULSE_FAILED"
+		}
+		return m.applyHealthPulseResult(false, msg)
 
 	case "speaker_label":
 		// #61: the diarization merge assigned (or revised) a speaker for a
@@ -1258,6 +1468,12 @@ func (m *Model) handleEvent(ev daemon.Event) tea.Cmd {
 			// The pipeline restart succeeded. If we're still in
 			// recovering, drop back to recording. The next `status`
 			// event will reaffirm.
+			//
+			// Not from `error` (#112 review): `healed:` is per-source,
+			// and a system-audio heal can land while the microphone is
+			// still surrendered. Leaving `error` waits for the daemon's
+			// own `status` event, which a successful wake rebuild emits
+			// (#109) and which also clears the stale error text.
 			if m.engineStatus == StatusRecovering {
 				m.engineStatus = StatusRecording
 			}
@@ -1293,6 +1509,43 @@ func (m *Model) handleEvent(ev daemon.Event) tea.Cmd {
 	}
 
 	return nil
+}
+
+func (m *Model) applyHealthPulseResult(ok bool, message string) tea.Cmd {
+	if ok {
+		m.errorMessage = "Health pulse passed"
+		m.errorTransient = true
+		return clearTransientErrorCmd()
+	}
+
+	if message == "" {
+		message = "HEALTH_PULSE_FAILED"
+	}
+	m.engineStatus = StatusError
+	m.errorTransient = false
+	if m.errorMessage != message || m.errorTransient {
+		m.errorMessage = message
+		m.appendErrorHistory(message)
+		return nil
+	}
+	m.errorMessage = message
+	return nil
+}
+
+func shouldRestartForHealthPulse(resp daemon.Response, allowDaemonRestart bool, attempts int) bool {
+	if !allowDaemonRestart || attempts >= 1 {
+		return false
+	}
+	// cannotRun means the pulse never started (permissions not granted, TTS
+	// unavailable). Restarting the daemon cannot fix that and would only
+	// interrupt the recording.
+	if resp.HealthPulseState == "cannotRun" {
+		return false
+	}
+	if resp.HealthPulseOK != nil {
+		return !*resp.HealthPulseOK
+	}
+	return !resp.OK
 }
 
 // handleKey processes key presses.
@@ -1414,6 +1667,19 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.selectedLanguage = languageIndex(m.locale)
 		return m, nil
 
+	case KeyHealthPulse:
+		if !m.connected || m.client == nil {
+			return m, nil
+		}
+		if m.engineStatus == StatusPaused {
+			return m, func() tea.Msg { return PauseHintMsg{} }
+		}
+		m.healthPulseRetryPending = false
+		m.healthPulseRestartAttempts = 0
+		m.errorMessage = "Running health pulse..."
+		m.errorTransient = true
+		return m, healthPulseCmd(m.client, true)
+
 	case KeySystemAudio:
 		if m.modePending || m.pendingLanguage != "" {
 			return m, nil
@@ -1429,6 +1695,15 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, func() tea.Msg { return PauseHintMsg{} }
 		}
 		return m, reconfigureCmd(m.client, !m.systemAudio)
+
+	case KeyToggleDuplicates:
+		// Toggle visibility of dedup-marked entries. The render loop
+		// `continue`s past marked entries when this is true. Operates
+		// purely on render state — m.entries is not mutated.
+		m.hideDuplicates = !m.hideDuplicates
+		// Hiding rows shrinks the scrollable range; keep the offset in it.
+		m.transcriptScroll = min(m.transcriptScroll, m.maxTranscriptScroll())
+		return m, nil
 
 	case "tab", "s", "S", "enter":
 		// This TUI is a transcription surface; summaries/topics are not generated.
@@ -1480,7 +1755,13 @@ func (m *Model) scrollToBottom() {
 }
 
 func (m Model) maxTranscriptScroll() int {
-	totalLines := len(m.entries) + len(m.partials)
+	totalLines := len(m.partials)
+	for _, e := range m.entries {
+		if m.hideDuplicates && e.Duplicate {
+			continue
+		}
+		totalLines++
+	}
 	visible := m.transcriptVisibleLines()
 	if totalLines <= visible {
 		return 0
@@ -1777,9 +2058,23 @@ func (m Model) statusLabel() (label string, recordingish bool) {
 	case StatusStopping:
 		return ui.IdleDotStyle.Render("◌ STOPPING"), false
 
-	case StatusIdle, StatusUnknown:
+	case StatusIdle:
 		// Legacy `recording: bool` may still be the only signal we have
 		// from a daemon that hasn't been re-built against U9's wire.
+		if m.recording {
+			return ui.RecordingDotStyle.Render("● REC"), true
+		}
+		// #111: always-on recording (#32) has no user-facing stop, and the
+		// engine never leaves `.idle` on its own, so `idle` means capture
+		// is off and nobody asked for it. Rendering it with the same
+		// neutral dot as STARTING / STOPPING is what let a stopped daemon
+		// sit unnoticed. PAUSED is the state that legitimately means "not
+		// capturing, on purpose", and it is handled above.
+		return ui.RecoveringStyle.Render("⚠ NOT CAPTURING — daemon idle"), false
+
+	case StatusUnknown:
+		// Unknown is not idle: we have no evidence capture is off, so it
+		// must not borrow the warning above.
 		if m.recording {
 			return ui.RecordingDotStyle.Render("● REC"), true
 		}
@@ -2144,6 +2439,12 @@ func (m Model) renderTranscriptPanel(width, height int) string {
 		// flush with segment text.
 		boundaryWidth := max(10, width-2)
 		for _, e := range m.entries {
+			// Hide-mode (d keybind): skip marked entries entirely. The
+			// dim+strike treatment is bypassed; m.entries is unchanged
+			// so re-toggling restores visibility instantly.
+			if m.hideDuplicates && e.Duplicate {
+				continue
+			}
 			// Synthetic session-boundary marker (UI-only, inserted on a
 			// successful DemarcateResponseMsg). Rendered as a horizontal
 			// rule with a timestamp. No source, no sequence number.
@@ -2159,13 +2460,7 @@ func (m Model) renderTranscriptPanel(width, height int) string {
 			if marker, ok := m.healMarkers[e.SeqNum]; ok && marker != "" {
 				displayLines = append(displayLines, ui.HealMarkerStyle.Render("  ⚠ "+formatHealMarker(marker)))
 			}
-			ts := ui.TimestampStyle.Render(e.Timestamp.Format("[15:04:05]"))
-			var src string
-			if e.Source == "systemAudio" {
-				src = ui.SysLabelStyle.Render("[SYS] ")
-			} else {
-				src = ui.MicLabelStyle.Render("[MIC] ")
-			}
+			var ts, src string
 			// Prefix the segment text with "Speaker N: " when the daemon
 			// has assigned this segment to a diarization cluster. The
 			// label is per-session and 1-based by first-seen order; an
@@ -2175,7 +2470,33 @@ func (m Model) renderTranscriptPanel(width, height int) string {
 			if label := m.speakerLabel(e.SpeakerID); label != "" {
 				segText = label + ": " + segText
 			}
+			if e.Duplicate {
+				// Wrap the `↪ dup of #N` hint with the text so a full last
+				// line cannot push it past the panel edge and get cut off.
+				segText += fmt.Sprintf(" ↪ dup of #%d", e.DuplicateOfSeq)
+			}
 			wrapped := wrapText(segText, textWidth)
+			srcLabel := "[MIC] "
+			if e.Source == "systemAudio" {
+				srcLabel = "[SYS] "
+			}
+			if e.Duplicate {
+				// Marked as duplicate of a sys segment — render the row
+				// dim + struck through. The `↪ dup of #N` hint was added
+				// to segText above so it wraps with the text.
+				ts = ui.DuplicateStyle.Render(e.Timestamp.Format("[15:04:05]"))
+				src = ui.DuplicateStyle.Render(srcLabel)
+				for i, wl := range wrapped {
+					wrapped[i] = ui.DuplicateStyle.Render(wl)
+				}
+			} else {
+				ts = ui.TimestampStyle.Render(e.Timestamp.Format("[15:04:05]"))
+				if e.Source == "systemAudio" {
+					src = ui.SysLabelStyle.Render(srcLabel)
+				} else {
+					src = ui.MicLabelStyle.Render(srcLabel)
+				}
+			}
 			displayLines = append(displayLines, ts+" "+src+wrapped[0])
 			for _, wl := range wrapped[1:] {
 				displayLines = append(displayLines, indentStr+wl)
@@ -2209,7 +2530,9 @@ func (m Model) renderTranscriptPanel(width, height int) string {
 				start = len(displayLines) - contentHeight
 			}
 		} else {
-			start = m.transcriptScroll
+			// Clamp: hidden or late-marked duplicates can shrink the list
+			// below a stored offset, which would otherwise render blank.
+			start = min(m.transcriptScroll, max(0, len(displayLines)-contentHeight))
 		}
 		if start < 0 {
 			start = 0
@@ -2262,12 +2585,21 @@ func (m Model) renderFooter() string {
 		parts = append(parts, ui.FooterKeyStyle.Render("f")+ui.FooterDescStyle.Render(mode))
 		parts = append(parts, ui.FooterKeyStyle.Render("l")+ui.FooterDescStyle.Render(" Language"))
 		parts = append(parts, ui.FooterKeyStyle.Render("e")+ui.FooterDescStyle.Render(" Errors"))
+		parts = append(parts, ui.FooterKeyStyle.Render("h")+ui.FooterDescStyle.Render(" Health"))
 		// Sys-audio toggle. Label shows the action the keypress will perform
 		// (the opposite of the current state) so it doubles as a status hint.
 		if m.systemAudio {
 			parts = append(parts, ui.FooterKeyStyle.Render("a")+ui.FooterDescStyle.Render(" Sys Audio Off"))
 		} else {
 			parts = append(parts, ui.FooterKeyStyle.Render("a")+ui.FooterDescStyle.Render(" Sys Audio On"))
+		}
+		// Toggle reflects the current mode so the user sees what `d` will
+		// do next. Hint is always present (the toggle works whether or
+		// not duplicates are currently marked).
+		if m.hideDuplicates {
+			parts = append(parts, ui.FooterKeyStyle.Render("d")+ui.FooterDescStyle.Render(" Show dups"))
+		} else {
+			parts = append(parts, ui.FooterKeyStyle.Render("d")+ui.FooterDescStyle.Render(" Hide dups"))
 		}
 		parts = append(parts, ui.FooterKeyStyle.Render("j/k")+ui.FooterDescStyle.Render(" Nav"))
 		parts = append(parts, ui.FooterKeyStyle.Render("↑↓")+ui.FooterDescStyle.Render(" Scroll"))

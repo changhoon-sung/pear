@@ -177,7 +177,21 @@ actor MockTranscriptRepository: TranscriptRepository {
         sessions.values.sorted { $0.startedAt > $1.startedAt }
     }
 
+    /// One-shot hook awaited at the top of the next
+    /// `mostRecentlyModifiedSession()` call, then cleared. Lets a test park
+    /// the engine inside its pause-anchor read and act on the engine while
+    /// it is suspended there (actor reentrancy).
+    private var mostRecentlyModifiedSessionGate: (@Sendable () async -> Void)?
+
+    func setMostRecentlyModifiedSessionGate(_ gate: (@Sendable () async -> Void)?) {
+        mostRecentlyModifiedSessionGate = gate
+    }
+
     func mostRecentlyModifiedSession() async throws -> Session? {
+        if let gate = mostRecentlyModifiedSessionGate {
+            mostRecentlyModifiedSessionGate = nil
+            await gate()
+        }
         if let error = mostRecentlyModifiedSessionError { throw error }
         // ORDER BY COALESCE(endedAt, startedAt) DESC.
         return sessions.values.sorted { lhs, rhs in
@@ -254,6 +268,16 @@ actor MockTranscriptRepository: TranscriptRepository {
         markDuplicateError = error
     }
 
+    /// When set, `markDuplicate` succeeds this many times and then throws
+    /// `markDuplicateError`. Exercises a pass that fails after writing
+    /// some marks.
+    private var markDuplicateSucceedCount: Int?
+
+    func setMarkDuplicateError(_ error: Error?, afterSuccesses count: Int) {
+        markDuplicateError = error
+        markDuplicateSucceedCount = count
+    }
+
     func segmentsAfterDedupCursor(sessionId: UUID, source: AudioSourceType) async throws -> [StoredSegment] {
         guard let session = sessions[sessionId] else { return [] }
         let cursor = session.lastDedupedSegmentSeq
@@ -287,7 +311,11 @@ actor MockTranscriptRepository: TranscriptRepository {
         sysSegmentId: UUID,
         method: DedupMethod
     ) async throws {
-        if let err = markDuplicateError { throw err }
+        if let remaining = markDuplicateSucceedCount, remaining > 0 {
+            markDuplicateSucceedCount = remaining - 1
+        } else if let err = markDuplicateError {
+            throw err
+        }
         for (sid, segs) in segments {
             if let idx = segs.firstIndex(where: { $0.id == micSegmentId }) {
                 let old = segs[idx]

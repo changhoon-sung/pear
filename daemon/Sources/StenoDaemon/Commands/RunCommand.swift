@@ -72,14 +72,36 @@ struct RunCommand: ParsableCommand {
                 // 4. Initialize services
                 let permissionService = SystemPermissionService()
 
-                // Transcription only: do not load or invoke a summarization model.
-                let settings = StenoSettings.load()
+                // #116: the daemon is the only thing that owns the real
+                // settings file. It reads through the same store it later
+                // hands the engine, so there is one path to that file.
+                let settingsURL = ProcessInfo.processInfo.environment["STENO_SETTINGS_PATH"]
+                    .map { URL(fileURLWithPath: $0) } ?? DaemonPaths.settingsURL
+                let settingsStore = FileSettingsStore(url: settingsURL)
+                let settings: StenoSettings
+                do {
+                    settings = try settingsStore.load()
+                } catch {
+                    // Present but unreadable. Start on defaults rather than
+                    // refusing to run, and say so — the engine's persistence
+                    // path hits the same error and declines to overwrite, so
+                    // the unreadable file stays put for the user to inspect.
+                    settings = StenoSettings()
+                    log.error("Could not read settings, starting on defaults: \(String(describing: error))")
+                    DaemonConsole.log(
+                        .warning,
+                        "Could not read \(settingsStore.url.path) — starting on defaults. The file was left unchanged."
+                    )
+                }
 
                 let audioSourceFactory = DefaultAudioSourceFactory()
                 let speechRecognizerFactory = DefaultSpeechRecognizerFactory(fastResults: settings.lowLatencyTranscription)
 
                 // 5. Create engine, broadcaster, dispatcher
                 let broadcaster = EventBroadcaster()
+                let healthPulseRelay = HealthPulseTriggerRelay(
+                    automaticEnabled: settings.healthPulseAutomaticEnabled
+                )
 
                 // U11: cross-source dedup coordinator runs as a background
                 // pass after each segment write, debounced per-session.
@@ -99,18 +121,49 @@ struct RunCommand: ParsableCommand {
                     deviceUIDProvider: { defaultInputDeviceUID() },
                     healThresholdSeconds: settings.healGapSeconds,
                     audioBacklogCapSeconds: settings.audioBacklogCapSeconds,
+                    settingsStore: settingsStore,
+                    healthPulseTrigger: { trigger in
+                        Task { await healthPulseRelay.schedule(trigger) }
+                    },
                     dedupCoordinator: dedupCoordinator,
                     dedupTriggerDebounce: .seconds(settings.dedupTriggerDebounceSeconds),
                     emptySessionMinChars: settings.emptySessionMinChars,
                     emptySessionMinDurationSeconds: settings.emptySessionMinDurationSeconds,
                     retentionDays: settings.retentionDays,
+                    reArmIdleOnWake: settings.reArmIdleOnWake,
                     // #62: real Layer-A availability gate (hardware + ASR asset).
                     // Tests default to the permissive `ReadyTranscriptionModelGate`.
                     transcriptionGate: DefaultTranscriptionModelGate(),
-                    lowLatencyTranscription: settings.lowLatencyTranscription
+                    lowLatencyTranscription: settings.lowLatencyTranscription,
+                    // #109: periodic + device-change recovery from `.error`.
+                    // `<= 0` disables it.
+                    errorRecoveryInterval: .seconds(settings.errorRecoveryIntervalSeconds)
                 )
 
-                let dispatcher = CommandDispatcher(engine: engine, broadcaster: broadcaster)
+                let healthPulseCoordinator = HealthPulseCoordinator(
+                    runner: RealAudioHealthPulseRunner(
+                        repository: repository,
+                        permissionService: permissionService,
+                        timeoutSeconds: settings.healthPulseTimeoutSeconds,
+                        threshold: settings.healthPulseFuzzyThreshold,
+                        requiredSources: {
+                            await engine.isSystemAudioEnabled
+                                ? [.microphone, .systemAudio]
+                                : [.microphone]
+                        }
+                    ),
+                    recoverer: DaemonHealthPulseRecovery(engine: engine),
+                    reporter: broadcaster,
+                    logger: { message in log.info("\(message)") }
+                )
+                await healthPulseRelay.setCoordinator(healthPulseCoordinator)
+
+                let dispatcher = CommandDispatcher(
+                    engine: engine,
+                    broadcaster: broadcaster,
+                    healthPulseCoordinator: healthPulseCoordinator,
+                    healthPulseAutomaticEnabled: settings.healthPulseAutomaticEnabled
+                )
 
                 // U6: register IOKit power observer BEFORE auto-start so
                 // a willSleep arriving during the orphan sweep is
@@ -183,6 +236,10 @@ struct RunCommand: ParsableCommand {
                     )
                 } catch {
                     log.error("Auto-start failed: \(error). Engine remains in error state; awaiting external resume.")
+                }
+
+                if settings.healthPulseAutomaticEnabled {
+                    await healthPulseRelay.schedule(.startup)
                 }
 
                 // 5c. Kick off FluidAudio diarization model load in the
