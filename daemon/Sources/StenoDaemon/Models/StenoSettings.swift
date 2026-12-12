@@ -37,7 +37,7 @@ public struct StenoSettings: Codable, Sendable {
     /// Last successfully selected transcription language (BCP-47).
     public var lastLocale: String?
 
-    /// Optional speed/accuracy tradeoff. Keep full-context recognition by default.
+    /// Optional speed/accuracy tradeoff. Prefer responsive results on new installations.
     public var lowLatencyTranscription: Bool
 
     public var transcriptionLocale: Locale {
@@ -124,15 +124,10 @@ public struct StenoSettings: Codable, Sendable {
     /// within this window collapse to a single dedup pass. Default 5.0s.
     public var dedupTriggerDebounceSeconds: Double
 
-    /// U12 empty-session prune threshold: minimum non-duplicate text length
-    /// (`SUM(LENGTH(text)) WHERE duplicate_of IS NULL`) below which the
-    /// just-closed session is deleted. Default 20 chars.
+    /// Legacy prune setting. Ignored when recording to the personal archive.
     public var emptySessionMinChars: Int
 
-    /// U12 empty-session prune threshold: minimum wall-clock session
-    /// duration (`endedAt - startedAt`) below which the just-closed session
-    /// is deleted. Default 3.0 seconds. Boundary is `< minDurationSeconds`,
-    /// so an exactly-3s session is KEPT.
+    /// Legacy duration limit. Short recordings are retained.
     public var emptySessionMinDurationSeconds: Double
 
     /// U12 topic-extraction gate: minimum non-duplicate segment count below
@@ -141,15 +136,7 @@ public struct StenoSettings: Codable, Sendable {
     /// fewer is also a strong empty-session-pruner candidate.
     public var topicExtractionMinSegments: Int
 
-    /// U12 retention guard: sessions whose `endedAt` is older than
-    /// `now - retentionDays * 86400` are cascade-deleted at daemon start.
-    /// **Default 0 = indefinite** — keep everything. Back-of-envelope
-    /// (~150 wpm × 10 active hrs/day × 365 days) puts a year of always-on
-    /// transcript text at ~100–200 MB on disk including indexes and dedup
-    /// metadata, which is small enough on modern hardware that an automatic
-    /// cap is more likely to lose moments the user wanted than to save
-    /// meaningful disk. Set to a positive integer if you want a hard
-    /// rolling window for privacy or storage reasons.
+    /// Legacy retention limit. The independent daemon never expires recordings.
     public var retentionDays: Int
 
     /// How often, in seconds, the engine re-attempts a full rebuild while
@@ -205,7 +192,7 @@ public struct StenoSettings: Codable, Sendable {
         anthropicAPIKey: String? = nil,
         anthropicModel: String = "claude-3-5-haiku-20241022",
         lastLocale: String? = nil,
-        lowLatencyTranscription: Bool = false,
+        lowLatencyTranscription: Bool = true,
         lastDevice: String? = nil,
         lastSystemAudioEnabled: Bool = true,
         healGapSeconds: Int = StenoSettings.defaultHealGapSeconds,
@@ -214,8 +201,8 @@ public struct StenoSettings: Codable, Sendable {
         dedupScoreThreshold: Double = 0.92,
         dedupMicPeakThresholdDb: Double = -25.0,
         dedupTriggerDebounceSeconds: Double = 5.0,
-        emptySessionMinChars: Int = 20,
-        emptySessionMinDurationSeconds: Double = 3.0,
+        emptySessionMinChars: Int = 0,
+        emptySessionMinDurationSeconds: Double = 0,
         topicExtractionMinSegments: Int = 3,
         retentionDays: Int = 0,
         errorRecoveryIntervalSeconds: Int = 60,
@@ -284,7 +271,7 @@ public struct StenoSettings: Codable, Sendable {
         self.anthropicAPIKey = try container.decodeIfPresent(String.self, forKey: .anthropicAPIKey)
         self.anthropicModel = try container.decodeIfPresent(String.self, forKey: .anthropicModel) ?? "claude-3-5-haiku-20241022"
         self.lastLocale = try container.decodeIfPresent(String.self, forKey: .lastLocale)
-        self.lowLatencyTranscription = try container.decodeIfPresent(Bool.self, forKey: .lowLatencyTranscription) ?? false
+        self.lowLatencyTranscription = try container.decodeIfPresent(Bool.self, forKey: .lowLatencyTranscription) ?? true
         self.lastDevice = try container.decodeIfPresent(String.self, forKey: .lastDevice)
         self.lastSystemAudioEnabled = try container.decodeIfPresent(Bool.self, forKey: .lastSystemAudioEnabled) ?? true
         self.healGapSeconds = try container.decodeIfPresent(Int.self, forKey: .healGapSeconds) ?? Self.defaultHealGapSeconds
@@ -295,8 +282,8 @@ public struct StenoSettings: Codable, Sendable {
         self.dedupScoreThreshold = try container.decodeIfPresent(Double.self, forKey: .dedupScoreThreshold) ?? 0.92
         self.dedupMicPeakThresholdDb = try container.decodeIfPresent(Double.self, forKey: .dedupMicPeakThresholdDb) ?? -25.0
         self.dedupTriggerDebounceSeconds = try container.decodeIfPresent(Double.self, forKey: .dedupTriggerDebounceSeconds) ?? 5.0
-        self.emptySessionMinChars = try container.decodeIfPresent(Int.self, forKey: .emptySessionMinChars) ?? 20
-        self.emptySessionMinDurationSeconds = try container.decodeIfPresent(Double.self, forKey: .emptySessionMinDurationSeconds) ?? 3.0
+        self.emptySessionMinChars = try container.decodeIfPresent(Int.self, forKey: .emptySessionMinChars) ?? 0
+        self.emptySessionMinDurationSeconds = try container.decodeIfPresent(Double.self, forKey: .emptySessionMinDurationSeconds) ?? 0
         self.topicExtractionMinSegments = try container.decodeIfPresent(Int.self, forKey: .topicExtractionMinSegments) ?? 3
         self.retentionDays = try container.decodeIfPresent(Int.self, forKey: .retentionDays) ?? 0
         // Absent in a settings file written before #109's timer: default

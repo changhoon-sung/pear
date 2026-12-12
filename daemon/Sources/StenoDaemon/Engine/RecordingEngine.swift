@@ -46,7 +46,18 @@ public actor RecordingEngine {
     private let dedupCoordinator: DedupCoordinator?
     private let dedupTriggerDebounce: Duration
     private let audioSourceFactory: AudioSourceFactory
-    private let speechRecognizerFactory: SpeechRecognizerFactory
+    private let localFactory: SpeechRecognizerFactory
+    private let cloudFactory: SpeechRecognizerFactory?
+    private(set) var recognitionModel: RecognitionModel = .local
+    private var speechRecognizerFactory: SpeechRecognizerFactory {
+        if recognitionModel == .nova3, let cloudFactory { return cloudFactory }
+        return localFactory
+    }
+
+    func validateModel(_ model: RecognitionModel) throws {
+        if model == .nova3 && cloudFactory == nil { throw ArchiveError.missingKey }
+    }
+
     /// Layer-A availability + ASR-asset gate (#62). Checked once before the
     /// first bring-up; gates whether transcription can run at all on this
     /// machine and downloads the locale model if needed.
@@ -81,6 +92,8 @@ public actor RecordingEngine {
     /// at daemon-start (top of `recoverOrphansAndAutoStart`). 0 disables.
     /// Resolved from `StenoSettings.retentionDays`.
     private let retentionDays: Int
+    private let archive: AudioArchive?
+    private var captureTasks: [AudioSourceType: Task<Void, Never>] = [:]
 
     /// Sleep used by the U5 restart-with-backoff loop. Production passes
     /// `Task.sleep(for:)`; tests inject a faster (or zero-duration)
@@ -523,6 +536,7 @@ public actor RecordingEngine {
         summaryCoordinator: RollingSummaryCoordinator? = nil,
         audioSourceFactory: AudioSourceFactory,
         speechRecognizerFactory: SpeechRecognizerFactory,
+        cloudFactory: SpeechRecognizerFactory? = nil,
         delegate: (any RecordingEngineDelegate)? = nil,
         backoffSleep: @Sendable @escaping (Duration) async throws -> Void = { duration in
             try await Task.sleep(for: duration)
@@ -536,9 +550,10 @@ public actor RecordingEngine {
         healthPulseTrigger: @Sendable @escaping (HealthPulseTrigger) -> Void = { _ in },
         dedupCoordinator: DedupCoordinator? = nil,
         dedupTriggerDebounce: Duration = .seconds(5),
-        emptySessionMinChars: Int = 20,
-        emptySessionMinDurationSeconds: Double = 3.0,
-        retentionDays: Int = 90,
+        emptySessionMinChars: Int = 0,
+        emptySessionMinDurationSeconds: Double = 0,
+        retentionDays: Int = 0,
+        archive: AudioArchive? = nil,
         reArmIdleOnWake: Bool = false,
         pauseTimer: PauseTimer? = nil,
         transcriptionGate: TranscriptionModelGate = ReadyTranscriptionModelGate(),
@@ -557,7 +572,8 @@ public actor RecordingEngine {
         self.permissionService = permissionService
         self.summaryCoordinator = summaryCoordinator
         self.audioSourceFactory = audioSourceFactory
-        self.speechRecognizerFactory = speechRecognizerFactory
+        self.localFactory = speechRecognizerFactory
+        self.cloudFactory = cloudFactory
         self.transcriptionGate = transcriptionGate
         self.micDiarizer = micDiarizer ?? DefaultDiarizationService()
         self.sysDiarizer = sysDiarizer ?? DefaultDiarizationService()
@@ -572,9 +588,10 @@ public actor RecordingEngine {
         self.healthPulseTrigger = healthPulseTrigger
         self.dedupCoordinator = dedupCoordinator
         self.dedupTriggerDebounce = dedupTriggerDebounce
-        self.emptySessionMinChars = emptySessionMinChars
-        self.emptySessionMinDurationSeconds = emptySessionMinDurationSeconds
-        self.retentionDays = retentionDays
+        self.emptySessionMinChars = archive == nil ? emptySessionMinChars : 0
+        self.emptySessionMinDurationSeconds = archive == nil ? emptySessionMinDurationSeconds : 0
+        self.archive = archive
+        self.retentionDays = archive == nil ? retentionDays : 0
         self.pauseTimer = pauseTimer ?? PauseTimer()
         self.deviceEnumerator = deviceEnumerator
         self.errorRecoveryInterval = errorRecoveryInterval
@@ -621,7 +638,8 @@ public actor RecordingEngine {
     public func start(
         locale: Locale = .current,
         device: String? = nil,
-        systemAudio: Bool = false
+        systemAudio: Bool = false,
+        model: RecognitionModel = .local
     ) async throws -> Session {
         lifecycleCommandsInFlight += 1
         defer { lifecycleCommandsInFlight -= 1 }
@@ -638,6 +656,9 @@ public actor RecordingEngine {
             throw RecordingEngineError.alreadyRecording
         }
         lifecycleGeneration += 1
+
+        try validateModel(model)
+        recognitionModel = model
 
         // Reset backoff state on every entry into `.starting`. This is
         // a no-op when we came from `.idle` (a fresh `BackoffPolicy` is
@@ -799,11 +820,6 @@ public actor RecordingEngine {
             let recognizer = try await speechRecognizerFactory.makeRecognizer(locale: locale, format: format, source: .microphone, fastResults: lowLatencyTranscription)
             micRecognizerHandle = recognizer
 
-            // #85: anchor this analyzer's input timeline to wall clock
-            // before it consumes a frame. Re-stamped on every bring-up —
-            // a rebuilt analyzer restarts its timeline at zero, so a stale
-            // anchor would place healed segments back near session start.
-            markAnalyzerStart(.microphone)
             let results = recognizer.transcribe(buffers: micBuffers)
             recognizerTask = Task { [weak self] in
                 do {
@@ -1119,23 +1135,7 @@ public actor RecordingEngine {
         await priorMicRestart?.value
         await priorSysRestart?.value
 
-        // Stop recognizers
-        recognizerTask?.cancel()
-        recognizerTask = nil
-        await micRecognizerHandle?.stop()
-        micRecognizerHandle = nil
-
-        // Stop microphone
-        await micStopClosure?()
-        micStopClosure = nil
-
-        // Stop system audio
-        systemRecognizerTask?.cancel()
-        systemRecognizerTask = nil
-        await sysRecognizerHandle?.stop()
-        sysRecognizerHandle = nil
-        await systemAudioSource?.stop()
-        systemAudioSource = nil
+        await finishCapture()
 
         // Stop level throttling
         levelThrottleTask?.cancel()
@@ -1273,6 +1273,8 @@ public actor RecordingEngine {
     private func setStatus(_ newStatus: EngineStatus) async {
         let previous = status
         status = newStatus
+        // An opt-in lasts for this capture only, never a resume or launch.
+        if newStatus == .paused || newStatus == .idle { recognitionModel = .local }
         // Counted, not compared: two surrenders in a row are two
         // distinct events even though the status never moves. See
         // `errorEpoch`.
@@ -1383,11 +1385,34 @@ public actor RecordingEngine {
         await emit(.audioShed(seconds: rounded, source: source))
     }
 
-    /// Anchor `source`'s analyzer input timeline to wall clock (#85). Called
-    /// immediately before the analyzer starts consuming, on every bring-up
-    /// and every heal/device-change rebuild.
-    private func markAnalyzerStart(_ source: AudioSourceType) {
-        analyzerStartWallClock[source] = Date()
+    /// Stop both inputs first, then let the recognizers publish any tail
+    /// finals while the closing session is still available to the consumers.
+    private func finishCapture() async {
+        await micStopClosure?()
+        micStopClosure = nil
+        await systemAudioSource?.stop()
+        systemAudioSource = nil
+        await drainCapture(.microphone)
+        await drainCapture(.systemAudio)
+        await micRecognizerHandle?.stop()
+        await sysRecognizerHandle?.stop()
+        await recognizerTask?.value
+        await systemRecognizerTask?.value
+        recognizerTask = nil
+        systemRecognizerTask = nil
+        micRecognizerHandle = nil
+        sysRecognizerHandle = nil
+    }
+
+    // Stop finishes the source stream. Drain its PCM tail before releasing
+    // the session, even if the recognizer was cancelled or never emitted.
+    private func drainCapture(_ source: AudioSourceType) async {
+        let task = captureTasks.removeValue(forKey: source)
+        await task?.value
+    }
+
+    private func markAnalyzerStart(_ source: AudioSourceType, at start: Date) {
+        analyzerStartWallClock[source] = start
         // A fresh analyzer starts a fresh input timeline, so prior shedding no
         // longer offsets it (#84).
         cumulativeShedSeconds[source] = 0
@@ -1419,7 +1444,10 @@ public actor RecordingEngine {
         guard let session = currentSession else { return }
 
         if result.isFinal {
-            guard !result.text.isEmpty else { return }
+            guard !result.text.isEmpty else {
+                await emit(.partialText("", result.source))
+                return
+            }
 
             // #83: no counter bump here. The sequence number is assigned by
             // the repository inside the insert's transaction, so assignment
@@ -1628,7 +1656,7 @@ public actor RecordingEngine {
 
         // If we're already in the middle of stopping, don't spawn a
         // restart — the user-initiated teardown owns the state machine.
-        if isStopping || status == .stopping || status == .idle { return }
+        if isStopping || (pauseInProgress && status == .recording) || status == .stopping || status == .idle { return }
 
         // U8: mic-side TCC revocation surface. AVAudioEngine permission
         // errors (typically `kAudioServicesNoSuchHardware`-class or
@@ -1675,6 +1703,7 @@ public actor RecordingEngine {
         await micRecognizerHandle?.stop()
         micRecognizerHandle = nil
         await micStopClosure?()
+        await drainCapture(.microphone)
         micStopClosure = nil
 
         await emit(.recoveryExhausted(reason: micOrScreenPermissionRevokedToken))
@@ -1759,6 +1788,7 @@ public actor RecordingEngine {
         await micRecognizerHandle?.stop()
         micRecognizerHandle = nil
         await micStopClosure?()
+        await drainCapture(.microphone)
         micStopClosure = nil
 
         // Record the error and decide whether to wait or surrender.
@@ -1813,11 +1843,6 @@ public actor RecordingEngine {
             )
             micRecognizerHandle = recognizer
 
-            // #85: anchor this analyzer's input timeline to wall clock
-            // before it consumes a frame. Re-stamped on every bring-up —
-            // a rebuilt analyzer restarts its timeline at zero, so a stale
-            // anchor would place healed segments back near session start.
-            markAnalyzerStart(.microphone)
             let results = recognizer.transcribe(buffers: micBuffers)
             recognizerTask = Task { [weak self] in
                 do {
@@ -1898,6 +1923,7 @@ public actor RecordingEngine {
         await sysRecognizerHandle?.stop()
         sysRecognizerHandle = nil
         await systemAudioSource?.stop()
+        await drainCapture(.systemAudio)
         systemAudioSource = nil
 
         let outcome = sysBackoff.record(error: errorCode)
@@ -1942,11 +1968,6 @@ public actor RecordingEngine {
             )
             sysRecognizerHandle = recognizer
 
-            // #85: anchor this analyzer's input timeline to wall clock
-            // before it consumes a frame. Re-stamped on every bring-up —
-            // a rebuilt analyzer restarts its timeline at zero, so a stale
-            // anchor would place healed segments back near session start.
-            markAnalyzerStart(.systemAudio)
             let results = recognizer.transcribe(buffers: sysBuffers)
             systemRecognizerTask = Task { [weak self] in
                 do {
@@ -2055,11 +2076,6 @@ public actor RecordingEngine {
             let recognizer = try await speechRecognizerFactory.makeRecognizer(locale: locale, format: format, source: .systemAudio, fastResults: lowLatencyTranscription)
             sysRecognizerHandle = recognizer
 
-            // #85: anchor this analyzer's input timeline to wall clock
-            // before it consumes a frame. Re-stamped on every bring-up —
-            // a rebuilt analyzer restarts its timeline at zero, so a stale
-            // anchor would place healed segments back near session start.
-            markAnalyzerStart(.systemAudio)
             let results = recognizer.transcribe(buffers: sysBuffers)
             systemRecognizerTask = Task { [weak self] in
                 do {
@@ -2204,7 +2220,15 @@ public actor RecordingEngine {
             continuation: cont,
             ringBuffer: isMic ? micRingBuffer : sysRingBuffer
         )
-        Task.detached { [weak self] in
+        let kind: AudioSourceType = isMic ? .microphone : .systemAudio
+        let anchor = Date()
+        markAnalyzerStart(kind, at: anchor)
+        let archive = self.archive
+        let task = Task.detached { [weak self] in
+            let track = UUID()
+            var block: AudioArchive.Block?
+            var offset = 0.0
+            var pending: Task<Void, Never>?
             for await buffer in box.source {
                 let peak = RecordingEngine.peakLevel(buffer)
                 // Copy mono samples for diarization before handing the buffer
@@ -2230,10 +2254,41 @@ public actor RecordingEngine {
                 // latency to the live transcript. The ring buffer is its own
                 // actor — this does not touch RecordingEngine's isolation.
                 await box.ringBuffer.append(samples: samples, sampleRate: sampleRate)
+                guard let archive, let session = await self?.currentSession else { continue }
+                if let prior = block, prior.session != session.id || prior.rate != sampleRate ||
+                    prior.duration >= AudioArchive.chunkSeconds {
+                    // Encoding + SQLite I/O run off the recognizer path. Bound
+                    // the backlog to one pending write per source.
+                    await pending?.value
+                    pending = Task { [weak self] in
+                        await self?.saveAudio(prior, to: archive)
+                    }
+                    block = nil
+                }
+                if block == nil {
+                    block = AudioArchive.Block(session: session.id, source: kind, track: track,
+                        start: anchor.timeIntervalSince1970 + offset, rate: sampleRate)
+                }
+                block?.samples.append(contentsOf: samples)
+                offset += Double(samples.count) / sampleRate
             }
             box.continuation.finish()
+            await pending?.value
+            if let archive, let block {
+                await self?.saveAudio(block, to: archive)
+            }
         }
+        if archive != nil { captureTasks[kind] = task }
         return stream
+    }
+
+    private func saveAudio(_ block: AudioArchive.Block, to archive: AudioArchive) async {
+        do {
+            try await archive.save(block)
+        } catch {
+            await emit(.error("Audio archive failed (\(block.source.rawValue)): \(error.localizedDescription)",
+                              isTransient: false))
+        }
     }
 
     /// Downmix a float PCM buffer to a single mono channel as a value-type
@@ -2375,6 +2430,10 @@ public actor RecordingEngine {
     ///   `.unsupported` first so callers that catch the throw leave the daemon
     ///   in the explicit terminal-but-alive state, not `.error`.
     private func ensureTranscriptionAvailable(locale: Locale) async throws {
+        if recognitionModel == .nova3 {
+            await emitModelStatus(.transcription, .ready)
+            return
+        }
         let key = locale.identifier
         if preparedLocales.contains(key) {
             // Switching back after another locale failed must clear its banner.
@@ -3175,6 +3234,7 @@ public actor RecordingEngine {
         await micRecognizerHandle?.stop()
         micRecognizerHandle = nil
         await micStopClosure?()
+        await drainCapture(.microphone)
         micStopClosure = nil
 
         systemRecognizerTask?.cancel()
@@ -3182,6 +3242,7 @@ public actor RecordingEngine {
         await sysRecognizerHandle?.stop()
         sysRecognizerHandle = nil
         await systemAudioSource?.stop()
+        await drainCapture(.systemAudio)
         systemAudioSource = nil
 
         levelThrottleTask?.cancel()
@@ -3602,22 +3663,7 @@ public actor RecordingEngine {
         sysRestartTask?.cancel()
         sysRestartTask = nil
 
-        // Tear down pipelines. Stop the recognizer consumer FIRST so the
-        // recognizer-error path doesn't trigger another restart while we
-        // are mid-pause.
-        recognizerTask?.cancel()
-        recognizerTask = nil
-        await micRecognizerHandle?.stop()
-        micRecognizerHandle = nil
-        await micStopClosure?()
-        micStopClosure = nil
-
-        systemRecognizerTask?.cancel()
-        systemRecognizerTask = nil
-        await sysRecognizerHandle?.stop()
-        sysRecognizerHandle = nil
-        await systemAudioSource?.stop()
-        systemAudioSource = nil
+        await finishCapture()
 
         levelThrottleTask?.cancel()
         levelThrottleTask = nil
@@ -3986,12 +4032,14 @@ public actor RecordingEngine {
         await micRecognizerHandle?.stop()
         micRecognizerHandle = nil
         await micStopClosure?()
+        await drainCapture(.microphone)
         micStopClosure = nil
         systemRecognizerTask?.cancel()
         systemRecognizerTask = nil
         await sysRecognizerHandle?.stop()
         sysRecognizerHandle = nil
         await systemAudioSource?.stop()
+        await drainCapture(.systemAudio)
         systemAudioSource = nil
         levelThrottleTask?.cancel()
         levelThrottleTask = nil
@@ -4132,6 +4180,7 @@ extension RecordingEngine {
         await sysRecognizerHandle?.stop()
         sysRecognizerHandle = nil
         await systemAudioSource?.stop()
+        await drainCapture(.systemAudio)
         systemAudioSource = nil
 
         await emit(.recoveryExhausted(reason: micOrScreenPermissionRevokedToken))
@@ -4172,6 +4221,7 @@ extension RecordingEngine {
         await sysRecognizerHandle?.stop()
         sysRecognizerHandle = nil
         await systemAudioSource?.stop()
+        await drainCapture(.systemAudio)
         systemAudioSource = nil
 
         // Fresh budget for the eventual re-arm — when the display

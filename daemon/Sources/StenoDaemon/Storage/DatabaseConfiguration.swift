@@ -16,6 +16,7 @@ public enum DatabaseConfiguration {
         )
 
         var config = Configuration()
+        config.busyMode = .timeout(3)
         config.prepareDatabase { db in
             try db.execute(sql: "PRAGMA foreign_keys = ON")
             // WAL on the writer is load-bearing for concurrent reads from the
@@ -220,6 +221,49 @@ public enum DatabaseConfiguration {
                 ON segments(sessionId, captured_at)
                 WHERE duplicate_of IS NULL
             """)
+        }
+
+        // A cursor is assigned in the same transaction as the final. Neither
+        // capture timestamps nor per-session sequence numbers order late arrivals.
+        migrator.registerMigration("20261212_001_independent_feed") { db in
+            try db.execute(sql: """
+                CREATE TABLE transcript_feed (
+                    cursor INTEGER PRIMARY KEY AUTOINCREMENT,
+                    segment_id TEXT NOT NULL UNIQUE REFERENCES segments(id) ON DELETE CASCADE
+                );
+                INSERT INTO transcript_feed(segment_id) SELECT id FROM segments ORDER BY rowid;
+                CREATE TRIGGER publish_final AFTER INSERT ON segments BEGIN
+                    INSERT INTO transcript_feed(segment_id) VALUES (NEW.id);
+                END;
+                """)
+        }
+
+        migrator.registerMigration("20261212_002_audio_archive") { db in
+            try db.execute(sql: """
+                CREATE TABLE audio_chunks (
+                    id INTEGER PRIMARY KEY,
+                    session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+                    source TEXT NOT NULL,
+                    track_id TEXT NOT NULL,
+                    captured_at REAL NOT NULL,
+                    duration REAL NOT NULL CHECK(duration > 0),
+                    audio BLOB NOT NULL
+                );
+                CREATE INDEX chunks_by_source ON audio_chunks(session_id, source, captured_at);
+                CREATE INDEX chunks_by_track ON audio_chunks(track_id,captured_at);
+                CREATE TABLE archive_passages (
+                    id TEXT PRIMARY KEY,
+                    chunk_id INTEGER NOT NULL REFERENCES audio_chunks(id) ON DELETE CASCADE,
+                    model TEXT NOT NULL,
+                    text TEXT NOT NULL,
+                    offset REAL NOT NULL CHECK(offset >= 0),
+                    duration REAL NOT NULL CHECK(duration > 0),
+                    created_at REAL NOT NULL
+                );
+                CREATE INDEX passages_by_chunk ON archive_passages(chunk_id);
+                CREATE INDEX archive_by_time ON segments(captured_at);
+                CREATE INDEX archive_by_speaker ON segments(speaker_id, captured_at) WHERE speaker_id IS NOT NULL;
+                """)
         }
 
         return migrator

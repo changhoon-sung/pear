@@ -125,9 +125,9 @@ func runMCP() {
 		version.Current,
 		server.WithToolCapabilities(false),
 		server.WithInstructions("Steno MCP server provides read-only access to the Steno speech-to-text database. "+
-			"Use get_overview once to choose a session. Then prefer read_transcript with that session_id and "+
-			"after_sequence set to the previous next_sequence, to receive only new text. Keep a separate cursor per session; "+
-			"drain has_more pages and rediscover the active session when session_status reports a boundary. "+
+			"For live speech use follow_transcript. Omit after_cursor for the first call to attach now. "+
+			"Save next_cursor and pass it back as after_cursor across pauses and session changes. Use wait_ms=10000 while caught up. "+
+			"For a single past session use read_transcript with that session_id and after_sequence. "+
 			"Use get_transcript only when timestamps/source metadata or full historical detail are needed. "+
 			"list_sessions, get_session and search provide optional exploration."),
 	)

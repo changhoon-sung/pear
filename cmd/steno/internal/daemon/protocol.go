@@ -8,6 +8,7 @@ package daemon
 // when adding fields here, add them on the Swift side too. Field names
 // must match the JSON keys exactly.
 type Command struct {
+	RecognitionModel        string   `json:"recognitionModel,omitempty"`
 	LowLatencyTranscription *bool    `json:"lowLatencyTranscription,omitempty"`
 	Cmd                     string   `json:"cmd"`
 	Locale                  string   `json:"locale,omitempty"`
@@ -29,6 +30,7 @@ type Command struct {
 
 // Response is returned by the daemon after processing a command.
 type Response struct {
+	RecognitionModel        string   `json:"recognitionModel,omitempty"`
 	LowLatencyTranscription *bool    `json:"lowLatencyTranscription,omitempty"`
 	Locale                  string   `json:"locale,omitempty"`
 	OK                      bool     `json:"ok"`

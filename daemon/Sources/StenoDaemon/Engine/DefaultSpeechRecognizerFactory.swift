@@ -62,6 +62,7 @@ final class DefaultSpeechRecognizerHandle: SpeechRecognizerHandle, @unchecked Se
             analyzer: analyzer,
             transcriber: transcriber,
             inputSequence: inputSequence,
+            endpointOnSilence: fastResults,
             inputBuilder: inputBuilder
         )
 
@@ -95,6 +96,7 @@ private struct Pipeline: @unchecked Sendable {
     let analyzer: SpeechAnalyzer
     let transcriber: SpeechTranscriber
     let inputSequence: AsyncStream<AnalyzerInput>
+    let endpointOnSilence: Bool
     let inputBuilder: AsyncStream<AnalyzerInput>.Continuation
 
     func run(continuation: AsyncThrowingStream<RecognizerResult, Error>.Continuation) async {
@@ -108,7 +110,8 @@ private struct Pipeline: @unchecked Sendable {
                 group.addTask {
                     try await AnalyzerAudioFeeder.feed(
                         self.buffers, inputFormat: self.inputFormat,
-                        analyzerFormat: analyzerFormat, into: self.inputBuilder
+                        analyzerFormat: analyzerFormat, into: self.inputBuilder,
+                        endpointAnalyzer: self.endpointOnSilence ? self.analyzer : nil
                     )
                 }
 
@@ -144,7 +147,9 @@ private struct Pipeline: @unchecked Sendable {
                     }.value
                 }
 
-                try await group.waitForAll()
+                // A failed analyzer cannot wait for the live capture stream
+                // to end. Propagate immediately so its siblings are cancelled.
+                while try await group.next() != nil {}
             }
             continuation.finish()
         } catch {

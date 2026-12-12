@@ -154,12 +154,11 @@ public final class MicrophoneAudioSource: @unchecked Sendable {
             fallback: deviceUIDProvider
         )
 
-        nonisolated(unsafe) let unsafeEngine = engine
         let stop: @Sendable () async -> Void = { [weak self] in
-            unsafeEngine.stop()
-            unsafeEngine.inputNode.removeTap(onBus: 0)
+            engine.stop()
+            engine.inputNode.removeTap(onBus: 0)
             continuation.finish()
-            await self?.clearOnStop(engine: unsafeEngine)
+            await self?.clearOnStop(engine: engine)
         }
 
         return (buffers: stream, format: format, stop: stop)

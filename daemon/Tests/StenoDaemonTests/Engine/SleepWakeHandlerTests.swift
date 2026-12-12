@@ -326,9 +326,10 @@ struct SleepWakeHandlerTests {
         // We use >= to be robust against re-entry edge cases.
         #expect(power.acquireTimestamps.count >= 2)
 
-        // healed event fired with the gap.
-        let healedGaps = await delegate.healedGaps
-        #expect(!healedGaps.isEmpty)
+        // The repository commits before the engine awaits the delegate.
+        // Wait for the callback itself, even if the row was already visible.
+        let delivered = await waitFor { !(await delegate.healedGaps).isEmpty }
+        #expect(delivered)
 
         await engine.stop()
     }

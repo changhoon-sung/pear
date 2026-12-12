@@ -17,6 +17,8 @@ func RegisterTools(s *server.MCPServer, store *db.Store) {
 	registerSessions(s, store)
 	registerTranscript(s, store)
 	registerTranscriptDelta(s, store)
+	registerFeed(s, store)
+	registerArchive(s, store)
 	registerSearch(s, store)
 }
 

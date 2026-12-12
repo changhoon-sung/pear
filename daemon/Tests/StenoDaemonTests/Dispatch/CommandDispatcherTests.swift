@@ -525,3 +525,40 @@ private struct DispatcherNoopHealthPulseRecoverer: HealthPulseRecovering {
         HealthPulseRecoveryAttempt(step: step, ok: true, message: "noop")
     }
 }
+
+extension CommandDispatcherTests {
+    @Test @MainActor func cloudIsExplicitEvenWithCredentials() async throws {
+        let local = MockSpeechRecognizerFactory()
+        let cloud = MockSpeechRecognizerFactory()
+        let engine = RecordingEngine(repository: MockTranscriptRepository(),
+            permissionService: MockPermissionService(), audioSourceFactory: MockAudioSourceFactory(),
+            speechRecognizerFactory: local, cloudFactory: cloud)
+        let dispatcher = CommandDispatcher(engine: engine, broadcaster: EventBroadcaster())
+        let client = MockClientConnection()
+        _ = try await engine.start()
+        #expect(await engine.recognitionModel == .local)
+        #expect(!cloud.micHandle.stopCalled)
+        await dispatcher.handle(DaemonCommand(cmd: "reconfigure", systemAudio: false,
+                                               recognitionModel: "nova-3"), from: client)
+        #expect(await engine.recognitionModel == .nova3)
+        #expect(local.micHandle.stopCalled)
+        try await engine.pause(autoResumeSeconds: nil)
+        #expect(cloud.micHandle.stopCalled)
+        #expect(await engine.recognitionModel == .local)
+        try await engine.resume()
+        #expect(await engine.recognitionModel == .local)
+        await engine.stop()
+    }
+
+    @Test @MainActor func invalidOrUnavailableProviderLeavesLocalSessionRunning() async throws {
+        let (dispatcher,engine,_) = makeDispatcher()
+        let session = try await engine.start()
+        for model in ["nova-3","unknown"] {
+            let client = MockClientConnection()
+            await dispatcher.handle(DaemonCommand(cmd:"reconfigure", systemAudio:false, recognitionModel:model), from:client)
+            #expect(await client.sentResponses.first?.ok == false)
+            #expect(await engine.currentSession?.id == session.id)
+        }
+        await engine.stop()
+    }
+}

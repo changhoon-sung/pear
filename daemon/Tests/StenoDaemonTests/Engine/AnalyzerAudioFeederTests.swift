@@ -30,3 +30,15 @@ struct AnalyzerAudioFeederTests {
         #expect(abs(duration - expected) < 1 / 16000.0)
     }
 }
+
+extension AnalyzerAudioFeederTests {
+    @Test func requestOneFinalPerQuietInterval() {
+        var detector = QuietInterval()
+        let observations: [(Float, Double)] = [
+            (0, 1), (0.1, 0.1), (0, 0.25), (0.1, 0.1),
+            (0.001, 0.2), (0.001, 0.15), (0, 1)
+        ]
+        let requests = observations.map { detector.observe(rms: $0.0, seconds: $0.1) }
+        #expect(requests == [false, false, false, false, false, true, false])
+    }
+}

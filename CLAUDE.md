@@ -14,7 +14,7 @@
 
 ## Public Open Source Project
 
-**This is a public repository on GitHub: https://github.com/jwulff/steno**
+**This is a public repository on GitHub: https://github.com/changhoon-sung/steno**
 
 Everything committed here is visible to the world. NEVER commit:
 
@@ -44,14 +44,14 @@ Steno is a two-process system:
 │  - TUI display  │                               │  - Microphone capture│
 │  - MCP server   │      SQLite (read-only)       │  - System audio      │
 │  - Daemon mgmt  │◄─────────────────────────────►│  - SpeechAnalyzer    │
-│  - Level meters │                               │  - Topic extraction  │
+│  - Level meters │                               │  - AAC archive       │
 └─────────────────┘                               │  - Segment storage   │
                                                   └──────────────────────┘
 ```
 
-**Daemon** (`daemon/`): Swift 6.2+ headless service. Captures audio (mic + ScreenCaptureKit system audio), runs SpeechAnalyzer/SpeechTranscriber (macOS 26), persists segments to SQLite (GRDB), extracts topics via on-device LLMs. Exposes a Unix socket at `~/Library/Application Support/Steno/steno.sock` with NDJSON protocol.
+**Daemon** (`daemon/`): Swift 6.2+ headless service. Captures audio (mic + ScreenCaptureKit system audio), runs SpeechAnalyzer/SpeechTranscriber (macOS 26), persists segments to SQLite (GRDB), archives mono AAC tracks and publishes finalized text for independent MCP readers. Exposes a Unix socket at `~/Library/Application Support/Steno/steno.sock` with NDJSON protocol.
 
-**Steno** (`cmd/steno/`): Go binary providing both TUI and MCP server modes. Default mode shows the bubbletea TUI; `--mcp` flag runs MCP stdio server. Auto-starts the daemon if not already running. Connects via Unix socket, reads topics from SQLite (read-only, WAL mode).
+**Steno** (`cmd/steno/`): Go binary providing both TUI and MCP server modes. Default mode shows the bubbletea TUI; `--mcp` flag runs MCP stdio server. Auto-starts the daemon if not already running. Connects via Unix socket, reads transcripts and the archive from SQLite (read-only, WAL mode).
 
 
 ---
@@ -338,7 +338,7 @@ for try await result in transcriber.results {
 - Committing secrets, credentials, or sensitive data (this is a public repo!)
 - Using `AsyncParsableCommand` with `dispatchMain()` (crashes — use `ParsableCommand`)
 - Calling `SpeechAnalyzer.start()` off the main actor (crashes with SIGTRAP)
-- **NEVER fall back to legacy speech APIs** (`SFSpeechRecognizer`, `SFSpeechAudioBufferRecognitionRequest`). The solution to SpeechAnalyzer/SpeechTranscriber issues is always to fix the runtime environment (main RunLoop, `@MainActor`, `dispatchMain()`), not to downgrade APIs. We use macOS 26 `SpeechAnalyzer`/`SpeechTranscriber` exclusively.
+- **NEVER fall back to legacy speech APIs** (`SFSpeechRecognizer`, `SFSpeechAudioBufferRecognitionRequest`). The solution to SpeechAnalyzer/SpeechTranscriber issues is always to fix the runtime environment (main RunLoop, `@MainActor`, `dispatchMain()`), not to downgrade APIs. Local recognition uses macOS 26 `SpeechAnalyzer`/`SpeechTranscriber`. Only an explicit Nova-3 selection may send audio to Deepgram.
 
 ---
 

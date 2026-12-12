@@ -78,3 +78,20 @@ func TestReadTranscriptSignalsEndedSession(t *testing.T) {
 		t.Fatalf("missing session boundary: %s", text)
 	}
 }
+
+func TestFollowTranscriptUsesGlobalCursor(t *testing.T) {
+	s := testServer(t)
+	var got struct {
+		Next    int                     `json:"next_cursor"`
+		Entries []struct{ Text string } `json:"entries"`
+	}
+	raw := callTool(t, s, "follow_transcript", map[string]any{"after_cursor": 12})
+	if err := json.Unmarshal([]byte(raw), &got); err != nil || got.Next != 13 || len(got.Entries) != 1 || got.Entries[0].Text != "Active session segment 3." {
+		t.Fatalf("feed: %s", raw)
+	}
+	for _, args := range []map[string]any{{"limit": 1.5}, {"wait_ms": -1}, {"after_cursor": -1}, {"session_id": "x"}} {
+		if strings.Contains(callTool(t, s, "follow_transcript", args), "next_cursor") {
+			t.Errorf("accepted %v", args)
+		}
+	}
+}

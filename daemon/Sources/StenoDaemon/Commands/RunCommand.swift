@@ -117,6 +117,7 @@ struct RunCommand: ParsableCommand {
                     permissionService: permissionService,
                     audioSourceFactory: audioSourceFactory,
                     speechRecognizerFactory: speechRecognizerFactory,
+                    cloudFactory: try? Deepgram(),
                     delegate: broadcaster,
                     deviceUIDProvider: { defaultInputDeviceUID() },
                     healThresholdSeconds: settings.healGapSeconds,
@@ -127,9 +128,8 @@ struct RunCommand: ParsableCommand {
                     },
                     dedupCoordinator: dedupCoordinator,
                     dedupTriggerDebounce: .seconds(settings.dedupTriggerDebounceSeconds),
-                    emptySessionMinChars: settings.emptySessionMinChars,
-                    emptySessionMinDurationSeconds: settings.emptySessionMinDurationSeconds,
-                    retentionDays: settings.retentionDays,
+                    // Never apply legacy expiry or empty-session settings to the archive.
+                    archive: AudioArchive(queue: dbQueue),
                     reArmIdleOnWake: settings.reArmIdleOnWake,
                     // #62: real Layer-A availability gate (hardware + ASR asset).
                     // Tests default to the permissive `ReadyTranscriptionModelGate`.

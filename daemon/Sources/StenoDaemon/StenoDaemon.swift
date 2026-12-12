@@ -5,9 +5,9 @@ import Foundation
 struct StenoDaemon: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "steno-daemon",
-        abstract: "Headless recording, transcription, and analysis daemon for Steno",
+        abstract: "Headless recording, transcription, and archive daemon for Steno",
         version: StenoVersion.current,
-        subcommands: [RunCommand.self, StatusCommand.self, InstallCommand.self, UninstallCommand.self],
+        subcommands: [RunCommand.self, ArchiveCommand.self, StatusCommand.self, InstallCommand.self, UninstallCommand.self],
         defaultSubcommand: RunCommand.self
     )
 }

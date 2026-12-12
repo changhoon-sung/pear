@@ -590,3 +590,16 @@ struct AudioBacklogSheddingTests {
         #expect(decoded.reArmIdleOnWake == false, "wake auto-resume must be opt-in")
     }
 }
+
+extension RecordingEngineTests {
+    @Test(arguments: [false,true]) @MainActor
+    func preserveFinalDeliveredDuringTeardown(pause: Bool) async throws {
+        let (engine, repo, _, _, _, factory, _) = await makeEngine()
+        let session = try await engine.start()
+        factory.micHandle.finalOnStop = RecognizerResult(text: "last words", isFinal: true)
+        if pause { try await engine.pause(autoResumeSeconds: nil) } else { await engine.stop() }
+        let segments = try await repo.segments(for: session.id)
+        #expect(segments.map(\.text) == ["last words"])
+        await engine.stop()
+    }
+}

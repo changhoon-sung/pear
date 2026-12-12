@@ -28,8 +28,10 @@ final class MockSpeechRecognizerHandle: SpeechRecognizerHandle, @unchecked Senda
         }
     }
 
+    var finalOnStop: RecognizerResult?
     func stop() async {
         stopCalled = true
+        if let finalOnStop { continuation?.yield(finalOnStop) }
         continuation?.finish()
         continuation = nil
     }

@@ -88,7 +88,11 @@ func createTestDB(t *testing.T) *sql.DB {
 	schema := `
 		CREATE TABLE sessions (id TEXT PRIMARY KEY, locale TEXT NOT NULL, startedAt REAL NOT NULL, endedAt REAL, title TEXT, status TEXT NOT NULL DEFAULT 'active', createdAt REAL NOT NULL);
 		CREATE TABLE segments (id TEXT PRIMARY KEY, sessionId TEXT NOT NULL REFERENCES sessions(id), text TEXT NOT NULL, startedAt REAL NOT NULL, endedAt REAL NOT NULL, captured_at REAL, confidence REAL, sequenceNumber INTEGER NOT NULL, createdAt REAL NOT NULL, source TEXT NOT NULL DEFAULT 'microphone', duplicate_of TEXT, dedup_method TEXT, heal_marker TEXT, mic_peak_db REAL, speaker_id TEXT, UNIQUE(sessionId, sequenceNumber));
-		CREATE TABLE topics (id TEXT PRIMARY KEY, sessionId TEXT NOT NULL REFERENCES sessions(id), title TEXT NOT NULL, summary TEXT NOT NULL, segmentRangeStart INTEGER NOT NULL, segmentRangeEnd INTEGER NOT NULL, createdAt REAL NOT NULL);
+		CREATE TABLE audio_chunks(id INTEGER PRIMARY KEY, session_id TEXT, source TEXT, captured_at REAL, duration REAL);
+        CREATE TABLE archive_passages(id TEXT,chunk_id INTEGER,model TEXT,text TEXT,offset REAL,duration REAL);
+        CREATE TABLE transcript_feed(cursor INTEGER PRIMARY KEY AUTOINCREMENT,segment_id TEXT UNIQUE);
+        CREATE TRIGGER publish_final AFTER INSERT ON segments BEGIN INSERT INTO transcript_feed(segment_id) VALUES (NEW.id); END;
+        CREATE TABLE topics (id TEXT PRIMARY KEY, sessionId TEXT NOT NULL REFERENCES sessions(id), title TEXT NOT NULL, summary TEXT NOT NULL, segmentRangeStart INTEGER NOT NULL, segmentRangeEnd INTEGER NOT NULL, createdAt REAL NOT NULL);
 		CREATE TABLE summaries (id TEXT PRIMARY KEY, sessionId TEXT NOT NULL REFERENCES sessions(id), content TEXT NOT NULL, summaryType TEXT NOT NULL, segmentRangeStart INTEGER NOT NULL, segmentRangeEnd INTEGER NOT NULL, modelId TEXT NOT NULL, createdAt REAL NOT NULL);
 	`
 	if _, err := d.Exec(schema); err != nil {

@@ -1,238 +1,93 @@
-# Steno
+# Independent Steno
 
-A fast, private speech-to-text TUI for macOS.
+Read live captions in your terminal while Claude, Codex or another MCP client follows the same conversation. Steno runs on Apple Silicon Macs with macOS 26 or later. The terminal shows provisional words as you speak. The daemon stores finalized text, microphone audio and system audio in a personal archive.
 
-Steno uses Apple's SpeechAnalyzer API (macOS 26) for real-time transcription that runs entirely on-device. No cloud services, no API keys, no rate limits.
+This project continues from [Steno](https://github.com/jwulff/steno) at `7d180eb`. Its builds and releases are independent of Rebasync. See the [product intent](docs/intent/independent-steno.md).
 
-This fork provides a transcription-only TUI. Local summaries, meeting notes, and topic generation are disabled; previously saved data remains readable through MCP.
+## Build and run
 
-## Requirements
+Use Xcode 27 with Swift 6.4 and the macOS 27 SDK, plus Go 1.24 or newer. Run these commands from this checkout.
 
-- macOS 26 (Tahoe) or later
-- Apple Silicon (arm64)
-- Microphone access
-
-## Install
-
-### This fork
-
-This fork defaults to TUI-owned daemon lifetime. Build it from source:
-
-```bash
-git clone https://github.com/changhoon-sung/steno.git
-cd steno
-git checkout feat/transcript-delta
+```sh
+make test
+make build
 make install
+~/.local/bin/steno
 ```
 
-Install location: `~/.local/bin`. Upstream release downloads below do not include this change.
+Installation replaces the binaries in `~/.local/bin`. Quit a previous Steno session before switching versions. An already running daemon continues to use its original binary. The first independent daemon launch adds tables to the existing SQLite database. Older transcripts remain searchable. Audio is available only for recordings made with archiving enabled.
 
-### Upstream download
+Launching the terminal UI starts recording. Allow microphone access and Screen & System Audio Recording for the second input. On first use, Apple speech assets and optional speaker models may require a download. With the speech model installed, local recognition works offline. Quitting the owning terminal stops its daemon. A separately started `steno-daemon run` can record in the background.
 
-Download the latest release from [GitHub Releases](https://github.com/jwulff/steno/releases/latest):
-
-```bash
-# Download and extract
-curl -LO https://github.com/jwulff/steno/releases/latest/download/steno-darwin-arm64.tar.gz
-tar xzf steno-darwin-arm64.tar.gz
-
-# Install to ~/.local/bin (make sure it's in your PATH)
-mkdir -p ~/.local/bin
-mv steno steno-daemon ~/.local/bin/
-```
-
-### From source
-
-Requires Xcode 27 (Swift 6.4 / macOS 27 SDK) and Go 1.24+. macOS 26 retains the compatible audio-conversion path.
-
-```bash
-git clone https://github.com/jwulff/steno.git
-cd steno
-make install   # Builds, signs, and installs to ~/.local/bin
-```
-
-## Usage
-
-```bash
-steno            # Launch TUI — auto-starts the daemon
-steno --mcp      # Run as MCP stdio server (for Claude Desktop, etc.)
-```
-
-Running `steno` starts a daemon owned by that TUI. Quitting with `q`, closing the terminal, or killing the TUI also stops its daemon and audio capture. Shutdown normally drains pending transcripts; a five-second deadline forces exit if draining gets stuck. The owner is monitored before audio initialization, so exiting during startup stops it too.
-
-`steno --mcp` only reads saved transcripts. It does not start a daemon or record audio and remains useful with the TUI closed. If several TUIs share one daemon, closing its original owner stops that daemon; another open TUI reconnects and starts a replacement owned by itself.
-
-### Controls
+## Live controls
 
 | Key | Action |
-|-----|--------|
-| `Space` | Start a new session |
-| `p` / `P` | Pause for 30 minutes / indefinitely; press again to resume |
-| `i` | Cycle input devices |
-| `a` | Toggle system audio capture |
-| `h` | Check the audio and transcription pipeline |
-| `d` | Show or hide marked duplicate transcripts |
-| `j`/`k` | Scroll transcript |
-| `Up`/`Down` | Scroll transcript |
-| `l` | Select transcription language (English / 한국어) |
-| `f` | Toggle low-latency recognition; current mode is shown in the header |
-| `q` | Quit and stop the daemon owned by this TUI |
+| --- | --- |
+| Space | Begin another session while capture continues |
+| p / P | Pause for 30 minutes or indefinitely. Press again to resume |
+| a | Toggle system audio |
+| l | Choose English or Korean |
+| f | Change between low latency and accurate local recognition |
+| c | Choose cloud recognition or return to local |
+| / | Open the archive |
+| d | Toggle display of marked duplicates |
+| j / k or arrows | Scroll |
+| e / h | Show errors or run the audible health check |
+| q | Quit |
 
-### Audio meters and low-latency mode
+Low latency is the default for new settings. It requests fast provisional results and asks Apple's analyzer to finalize after roughly 320 ms of quiet following a signal. The recognizer decides which text is final. Pauses in speech can split sentences, and background noise can prevent the quiet detector from firing. Press `f` for more context if accuracy suffers. Existing settings are respected.
 
-MIC shows microphone input; SYS shows audio played by the computer. The meters use a -48 to 0 dBFS display range, rounded cells, a short peak hold, a gradual fall, and threshold hysteresis. Background hiss stays low and empty capture windows no longer flash the bars off. This changes the display, not recording gain.
+### Explicit cloud selection
 
-On macOS 27, audio is converted with `AnalyzerInputConverter`, including its final buffered tail. The microphone uses the new read-only audio tap and transfers an owned copy to the asynchronous pipeline.
+Local failures never activate a cloud provider. To enable the optional [Deepgram Nova-3](https://developers.deepgram.com/reference/speech-to-text/listen-streaming) path, supply `DEEPGRAM_API_KEY` in the launch environment. Having a key alone keeps capture local.
 
-Press `f` to toggle low-latency recognition. The header shows `LOW LATENCY` or `ACCURATE`, and the footer shows the current switch state. The daemon briefly restarts recognition, confirms the new mode, and saves the choice for the next launch. While paused, `f` updates the saved preference without resuming recording or resetting the pause timer.
+Press `c`, then uppercase `Y` to send the enabled live inputs to Deepgram. The header shows the cloud model. Session boundaries and recovery keep this selection. Press `c` to return to local. Pause, stop, reconfiguration without a model, and a new daemon launch also return to local. Cloud use may incur charges. Playback can be captured again through system audio or the microphone, so pause recording before playing private material.
 
-Low-latency mode enables SpeechTranscriber's `fastResults` (`lowLatencyTranscription` in `settings.json`). It defaults off: a short English/Korean comparison improved partial-result latency but did not materially accelerate final results, and Korean character errors increased.
+## Personal archive
 
-### Transcription language
+Press `/` to browse passages and `/` again to edit the search. Use literal words and any combination of filters. For example, this finds system audio containing “budget” on one local day.
 
-Press `l`, use `↑` / `↓` (or `j` / `k`) to choose **English** or **한국어**, and press `Enter`. `Esc` cancels. The header shows the language confirmed by the daemon; the choice is saved for the next launch. Changing language briefly restarts recording in a new session. On first use, Apple's speech model may need to download.
+```text
+budget from:2026-12-11 until:2026-12-12 source:sys
+```
 
-While paused, the picker shows a reminder to close it with `Esc` and resume with `p` before changing language. Selecting a language never implicitly resumes a pause.
+Time bounds include the start and exclude the end. Use local dates, local times such as `2026-12-11T09:30`, or RFC 3339. The filters `session:ID` and `speaker:ID` accept ID prefixes from the selected row. Speaker IDs appear when diarization is available. Use `source:mic` or `source:sys` to select an input.
 
-### MCP Server
+- Use ↑ and ↓ to select, ← and → to page, and Enter to play the matching audio. Esc cancels playback or closes the view. Use `g` to refresh.
+- Tab switches to sessions, including recordings without recognized words. Enter opens a session. In this list, search by date, session ID, title or status.
+- On a completed session, `r` transcribes both available tracks locally. Uppercase `C` followed by typing `SEND` and Enter uploads the entire selected session to [Deepgram](https://developers.deepgram.com/reference/speech-to-text/listen-pre-recorded) for one transcription. Both actions preserve the original and add searchable passages outside the live feed. Each block is transcribed separately, so words near a block boundary may lose context.
+- Uppercase `D` followed by typing `DELETE` and Enter permanently removes that session, its passages and both tracks from the database. Active sessions and the current pause marker are protected. SQLite may reuse the freed space without shrinking the file.
 
-Steno includes a built-in [MCP](https://modelcontextprotocol.io) server for querying your transcript database from AI tools like Claude Desktop.
+The archive lives at `~/Library/Application Support/Steno/steno.sqlite`. Each input goes to live recognition as PCM. A separate encoder stores mono AAC-LC at a target of 48 kbps per input in approximately 15-second M4A blocks. Two continuous inputs use about 43 MB per hour before overhead. Blocks become playable when saved. A normal pause or stop flushes the tail. A crash can lose the open block. No age, size or minimum-length rule deletes recordings. Monitor free space and back up the database using a SQLite-aware tool.
 
-Add to your MCP client config:
+## Follow a conversation over MCP
+
+Register the installed binary with the client. The MCP process opens SQLite read-only and never starts capture.
 
 ```json
-{
-  "mcpServers": {
-    "steno": {
-      "command": "steno",
-      "args": ["--mcp"]
-    }
-  }
-}
+{"mcpServers":{"steno":{"command":"steno","args":["--mcp"]}}}
 ```
 
-Available tools: `get_overview`, `list_sessions`, `get_session`, `read_transcript`, `get_transcript`, `search`.
-
-For repeated lecture context updates, find the session once, then use:
+Call `follow_transcript` with `{}` once to attach at the current position, or with `{"after_cursor":0}` to start from the beginning. Each agent saves its own returned `next_cursor`. Pass it back even when a response was empty. For example, a client caught up at cursor 81 can wait up to ten seconds.
 
 ```json
-{"session_id":"…","after_sequence":73,"limit":100}
+{"after_cursor":81,"limit":100,"wait_ms":10000}
 ```
-
-with `read_transcript`. Its compact response is:
 
 ```json
-{"text":"Newly finalized speech…","next_sequence":81,"has_more":false}
+{"entries":[{"session_id":"…","text":"Let's start."}],"next_cursor":82,"has_more":false}
 ```
 
-Pass `next_sequence` as the next `after_sequence`. Empty `text` means no new content in that snapshot. If `has_more` is true, continue with the returned cursor. Each caller keeps its own cursor; reading never deletes or globally consumes data.
+Drain `has_more` immediately. The cursor follows database commits across sessions and late finalizations. Duplicates already marked at read time are skipped. Later deduplication and speaker changes leave delivered entries alone. Reusing an older cursor intentionally replays history.
 
-This feed follows finalization/sequence order, so audio that finishes recognition late is still delivered. It filters duplicates known at read time; later deduplication/corrections are not replayed. `session_status` appears only when the session is no longer active, prompting discovery of another session. Use `get_transcript` when timestamps, source labels, chronological history, or other diagnostics are needed. Its time filter is named `after`, not `since`.
+Use `search_archive` with optional `query`, `session_id`, `speaker_id`, `source` (`microphone` or `systemAudio`), RFC 3339 `from` and `until`, `limit` and `offset`. A passage ID works with `steno-daemon archive play ID`. The original tools remain available, including `read_transcript` with a per-session sequence. Agents can summarize the text themselves. MCP never returns audio.
 
-Reconnect an already-running MCP server after updating Steno to load the new tool.
+## Measuring latency
 
-### Daemon Management
+While recording a representative conversation, run `scripts/measure-feed --seconds 600`. It starts a separate MCP reader and prints per-source counts and latency estimates without printing words. It compares the recognized audio end with the time the MCP response arrives. The estimate includes polling, depends on the recognizer's reported ranges, and omits utterances that produced no result. Check missing speech and true utterance boundaries against audio separately. The one-second target requires real conversation measurements.
 
-For TUI-only recording, launch `steno` and do not install a background service. Stop any previously installed Homebrew/launchd service and standalone daemon before switching to this mode: an already-running independent daemon has no TUI owner.
-
-Advanced: explicitly launching `steno-daemon run` without `--owner-pid` or installing a launchd service still enables independent background recording:
-
-```bash
-steno-daemon run         # Run daemon in foreground
-steno-daemon status      # Check if daemon is running
-steno-daemon install     # Install as launchd service (auto-start on login)
-steno-daemon uninstall   # Remove launchd service
-```
-
-## How It Works
-
-Steno uses the SpeechAnalyzer API introduced in macOS 26, which provides:
-
-- **On-device processing** — your audio never leaves your Mac
-- **Low latency** — real-time transcription as you speak
-- **High accuracy** — 55% faster than Whisper Large V3 Turbo in Apple's benchmarks
-
-## Architecture
-
-Steno is a two-process system: a Swift daemon handles audio capture and speech recognition, while a Go binary provides the TUI and MCP server.
-
-```
-┌─────────────────┐         Unix socket          ┌──────────────────────┐
-│   steno         │◄──── NDJSON commands ────────►│   steno-daemon       │
-│   (Go)          │◄──── NDJSON events ──────────►│   (Swift)            │
-│                 │                               │                      │
-│  - TUI display  │                               │  - Microphone capture│
-│  - MCP server   │      SQLite (read-only)       │  - System audio      │
-│  - Daemon mgmt  │◄─────────────────────────────►│  - SpeechAnalyzer    │
-│  - Level meters │                               │  - Segment storage   │
-└─────────────────┘                               │  - Segment storage   │
-                                                  └──────────────────────┘
-```
-
-- **`steno`** (Go) — TUI + MCP server + daemon lifecycle management. Connects to the daemon via Unix socket and provides saved-transcript MCP queries.
-- **`steno-daemon`** (Swift) — Captures mic + system audio via ScreenCaptureKit, runs SpeechAnalyzer/SpeechTranscriber, persists segments to SQLite (GRDB). The production daemon does not instantiate a summary coordinator or local LLM.
-
-## Project Structure
-
-```
-steno/
-├── daemon/                    # Swift daemon (steno-daemon)
-│   ├── Package.swift
-│   ├── Sources/StenoDaemon/
-│   │   ├── Audio/             # Mic + system audio capture
-│   │   ├── Commands/          # CLI subcommands (run, status, install)
-│   │   ├── Dispatch/          # Command dispatcher, event broadcaster
-│   │   ├── Engine/            # Recording engine, speech recognizer
-│   │   ├── Infrastructure/    # Paths, PID file, signal handling
-│   │   ├── Models/            # Domain models
-│   │   ├── Permissions/       # TCC permission checks
-│   │   ├── Services/          # Summarization, topic extraction
-│   │   ├── Socket/            # Unix socket server, NDJSON protocol
-│   │   └── Storage/           # SQLite via GRDB
-│   └── Tests/StenoDaemonTests/
-├── cmd/steno/                 # Go binary (steno)
-│   ├── go.mod
-│   ├── main.go                # Entry point: --mcp flag dispatches mode
-│   └── internal/
-│       ├── app/               # Bubbletea TUI model, messages, keybindings
-│       ├── daemon/            # Socket client, protocol types, lifecycle manager
-│       ├── db/                # SQLite read-only queries (shared by TUI + MCP)
-│       ├── mcp/               # MCP tool handlers
-│       └── ui/                # Lipgloss styles
-└── schema/                    # SQLite schema contract
-```
+For an isolated local smoke test, point `STENO_REPLAY_AUDIO` at a 16 kHz mono speech file and run `swift test --filter LocalReplayTests` inside `daemon/`. The test uses mock capture and Apple speech recognition. It leaves the running daemon alone.
 
 ## Development
 
-```bash
-make build          # Build daemon (release) + steno
-make test           # Run all test suites (daemon + steno)
-make test-daemon    # Daemon tests only (Swift)
-make test-steno     # Steno tests only (Go)
-make run-local      # Build debug daemon + TUI, stop old daemons, run local TUI
-make run-daemon     # Build, sign, and run daemon (debug)
-make run-steno      # Build and run TUI
-make run-mcp        # Build and run MCP server
-make clean          # Remove all build artifacts
-make install        # Install to ~/.local/bin (override with PREFIX=)
-```
-
-For PR/local daemon work, prefer `scripts/run-local`. It can be run from any
-Steno working-tree directory, builds both binaries, unloads a launchd-managed
-daemon if present, stops exact-name `steno-daemon` processes, and runs the
-local Go binary with `STENO_DAEMON_PATH` pointed at the freshly built debug
-daemon. Pass CLI flags through to the local binary, for example:
-
-```bash
-scripts/run-local --health-pulse
-```
-
-See [CLAUDE.md](CLAUDE.md) for development conventions.
-
-## License
-
-MIT
-
-### Test isolation
-
-Normal Go tests skip the live-daemon tests. `STENO_LIVE_TESTS=1` explicitly enables tests that can stop and restart the default daemon; use it only with a disposable recording session. Set `STENO_SETTINGS_PATH` to a temporary file when running Swift tests to keep personal settings separate.
+The Swift daemon owns capture, recognition, the [SQLite schema](schema/README.md) and archive operations. The Go binary provides the terminal UI and MCP server. The two processes exchange newline-delimited JSON on a Unix socket. `make test` runs daemon, Go and native app tests. `make test-live` interacts with real capture and can interrupt a session.

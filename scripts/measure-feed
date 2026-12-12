@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""Time newly finalized segments over MCP stdio without printing speech."""
+import argparse
+import collections
+import json
+import math
+import os
+import pathlib
+import sqlite3
+import subprocess
+import time
+
+
+def watch(binary, database, seconds):
+    # Opening this handle read-only also prevents creating an empty archive.
+    db = sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)
+    process = subprocess.Popen(
+        [binary, "--mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+        env={**os.environ, "STENO_DB": str(database)},
+    )
+    samples = collections.defaultdict(list)
+    missing = 0
+
+    def call(method, params, request_id=None):
+        message = dict(jsonrpc="2.0", method=method, params=params)
+        if request_id is not None:
+            message["id"] = request_id
+        print(json.dumps(message), file=process.stdin, flush=True)
+        if request_id is None:
+            return
+        for line in process.stdout:
+            response = json.loads(line)
+            if response.get("id") != request_id:
+                continue
+            if "error" in response or response["result"].get("isError"):
+                raise RuntimeError("MCP request failed. Check the daemon, server version and database.")
+            return response["result"]
+        raise RuntimeError("MCP server closed its output")
+
+    try:
+        call("initialize", dict(protocolVersion="2025-03-26", capabilities={},
+             clientInfo=dict(name="steno-timing", version="1")), 1)
+        call("notifications/initialized", {})
+        cursor = None
+        deadline = time.monotonic() + seconds
+        request_id = 1
+        while time.monotonic() < deadline:
+            args = {} if cursor is None else {"after_cursor": cursor, "wait_ms": 1000}
+            request_id += 1
+            result = call("tools/call", dict(name="follow_transcript", arguments=args), request_id)
+            received = time.time()
+            page = json.loads(result["content"][0]["text"])
+            previous, cursor = cursor, page["next_cursor"]
+            if not page["entries"]:
+                continue
+            rows = db.execute("""
+                SELECT source, captured_at + (audio_end - audio_start)
+                FROM transcript_feed f JOIN segments s ON s.id=f.segment_id
+                WHERE f.cursor>? AND f.cursor<=? AND s.duplicate_of IS NULL ORDER BY f.cursor
+                """, (previous, cursor)).fetchall()
+            missing += max(0, len(page["entries"]) - len(rows))
+            for source, end in rows:
+                if end is None or end > received:
+                    missing += 1
+                else:
+                    samples[source].append((received - end) * 1000)
+    finally:
+        process.stdin.close()
+        process.wait(timeout=5)
+        db.close()
+    for source, values in sorted(samples.items()):
+        values.sort()
+        p95 = values[math.ceil(len(values) * .95) - 1]
+        within = sum(value <= 1000 for value in values)
+        print(f"{source}  {within}/{len(values)} within 1 s   p95 {p95:.0f} ms   max {max(values):.0f} ms")
+    print(f"{sum(map(len, samples.values()))} timed segments, {missing} unavailable timestamps")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--binary", default="steno")
+    parser.add_argument("--seconds", default=60, type=int)
+    options = parser.parse_args()
+    default_path = pathlib.Path.home() / "Library/Application Support/Steno/steno.sqlite"
+    watch(options.binary, pathlib.Path(os.getenv("STENO_DB") or default_path), options.seconds)

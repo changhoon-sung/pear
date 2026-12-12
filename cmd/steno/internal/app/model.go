@@ -92,11 +92,11 @@ const (
 // firstLaunchMarkerFile is the on-disk marker that suppresses the
 // always-on consent banner after first dismissal. Lives in the same
 // Application Support directory as the daemon socket and DB.
-const firstLaunchMarkerFile = ".first_launch_seen"
+const firstLaunchMarkerFile = ".independent_archive_seen"
 
 // firstLaunchBanner is the explicit consent disclosure shown on first
 // run when the marker file is absent. Adapted from the U9 plan section.
-const firstLaunchBanner = "Steno is now always-on. Recording started. Press space to mark a session boundary, p to pause for 30 min, shift-p to pause indefinitely. Press any key to dismiss."
+const firstLaunchBanner = "Steno is now always-on. Recording started. Audio and text stay on this Mac until you delete them. Cloud recognition requires explicit selection. Press space to mark a session boundary, p to pause for 30 min, shift-p to pause indefinitely. Press any key to dismiss."
 
 // defaultPauseAutoResumeSeconds is what the TUI sends with `p` (the
 // short-press pause). 30 minutes — matches the daemon-side default in
@@ -319,7 +319,10 @@ type Model struct {
 	statusText string
 
 	// DB
-	store *db.Store
+	store            *db.Store
+	archive          archiveView
+	confirmCloud     bool
+	recognitionModel string
 
 	// Reconnect
 	reconnecting     bool
@@ -713,6 +716,9 @@ type storeOpenedMsg struct{ store *db.Store }
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 
+	case archiveResult:
+		return m.archiveResult(msg)
+
 	case tea.KeyMsg:
 		return m.handleKey(msg)
 
@@ -797,6 +803,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case StatusResponseMsg:
 		r := msg.Response
+		m.recognitionModel = r.RecognitionModel
 		m.lowLatencySupported = r.LowLatencyTranscription != nil
 		if r.LowLatencyTranscription != nil {
 			m.lowLatencyTranscription = *r.LowLatencyTranscription
@@ -886,6 +893,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case StartResponseMsg:
 		r := msg.Response
+		if r.OK && r.RecognitionModel != "" {
+			m.recognitionModel = r.RecognitionModel
+		}
 		if r.OK && r.LowLatencyTranscription != nil {
 			m.lowLatencySupported = true
 			m.lowLatencyTranscription = *r.LowLatencyTranscription
@@ -957,7 +967,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, connectCmd()
 
 	case storeOpenedMsg:
+		if m.store != nil && m.store != msg.store {
+			m.store.Close()
+		}
 		m.store = msg.store
+		if m.archive.open && m.archive.job == nil && !m.archive.editing && m.archive.confirm == "" {
+			return m.loadArchive(0)
+		}
 		return m, nil
 
 	case TopicsLoadedMsg:
@@ -1573,6 +1589,25 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
+	if m.archive.open {
+		if msg.String() != KeyCtrlC {
+			return m.archiveKey(msg)
+		}
+		if m.archive.job != nil && m.archive.job.cancel != nil {
+			m.archive.job.cancel()
+		}
+	}
+	if m.confirmCloud {
+		m.confirmCloud = false
+		if msg.String() == "Y" && m.client != nil && m.connected && !m.modePending && m.engineStatus != StatusPaused {
+			m.modePending = true
+			return m, recognitionCmd(m.client, "nova-3", m.systemAudio)
+		}
+		if msg.String() != KeyCtrlC {
+			return m, nil
+		}
+	}
+
 	// Quit still reaches the normal quit handler while the picker is open.
 	if m.showLanguagePicker && msg.String() != KeyQuit && msg.String() != KeyQuitUpper && msg.String() != KeyCtrlC {
 		return m.handleLanguageKey(msg)
@@ -1607,6 +1642,19 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Quit
 
+	case "/":
+		m.archive = archiveView{open: true}
+		return m.loadArchive(0)
+	case "c":
+		if m.client == nil || !m.connected || m.modePending || m.pendingLanguage != "" || m.engineStatus == StatusPaused {
+			return m, nil
+		}
+		if m.recognitionModel == "nova-3" {
+			m.modePending = true
+			return m, recognitionCmd(m.client, "local", m.systemAudio)
+		}
+		m.confirmCloud = true
+		return m, nil
 	case KeySpace:
 		// U9: spacebar = atomic session demarcate, never start/stop.
 		if !m.connected || m.client == nil {
@@ -1798,6 +1846,16 @@ func (m Model) View() string {
 		return "Initializing..."
 	}
 
+	if m.archive.open {
+		return m.renderArchive()
+	}
+	if m.confirmCloud {
+		return strings.Join([]string{
+			m.renderHeader(), "", "Send live audio from the enabled inputs to Deepgram Nova-3?",
+			"The selection lasts across session boundaries until pause, stop or reconfiguration.",
+			"Press uppercase Y to send. Any other key cancels.",
+		}, "\n")
+	}
 	var sections []string
 
 	// Header
@@ -1896,6 +1954,9 @@ func (m Model) renderErrorModal() string {
 
 func (m Model) renderHeader() string {
 	title := ui.TitleStyle.Render("STENO")
+	if m.recognitionModel == "nova-3" {
+		title += " [CLOUD · Deepgram Nova-3]"
+	}
 
 	var deviceInfo string
 	if m.deviceName != "" {
@@ -2352,6 +2413,22 @@ func (m Model) renderTopicPanel(width, height int) string {
 	return strings.Join(lines, "\n")
 }
 
+// Each visible entry occupies at least one line. Keep all scrollback while
+// avoiding a full day's worth of text layout on every live meter tick.
+func (m Model) entriesForDisplay(height int) []TranscriptEntry {
+	if !m.transcriptLive {
+		return m.entries
+	}
+	start := len(m.entries)
+	for start > 0 && height > 0 {
+		start--
+		if !m.hideDuplicates || !m.entries[start].Duplicate {
+			height--
+		}
+	}
+	return m.entries[start:]
+}
+
 func (m Model) renderTranscriptPanel(width, height int) string {
 	// Header
 	var header string
@@ -2438,7 +2515,7 @@ func (m Model) renderTranscriptPanel(width, height int) string {
 		// in the wrapping pass below. Match that so the rule sits
 		// flush with segment text.
 		boundaryWidth := max(10, width-2)
-		for _, e := range m.entries {
+		for _, e := range m.entriesForDisplay(contentHeight) {
 			// Hide-mode (d keybind): skip marked entries entirely. The
 			// dim+strike treatment is bypassed; m.entries is unchanged
 			// so re-toggling restores visibility instantly.
@@ -2565,8 +2642,13 @@ func (m Model) renderErrorBar() string {
 
 func (m Model) renderFooter() string {
 	var parts []string
-
+	parts = append(parts, ui.FooterKeyStyle.Render("/")+ui.FooterDescStyle.Render(" Archive"))
 	if m.connected {
+		model := " Cloud"
+		if m.recognitionModel == "nova-3" {
+			model = " Use local"
+		}
+		parts = append(parts, ui.FooterKeyStyle.Render("c")+ui.FooterDescStyle.Render(model))
 		// U9: spacebar = demarcate, p / shift-p = pause toggles.
 		parts = append(parts, ui.FooterKeyStyle.Render("Space")+ui.FooterDescStyle.Render(" Boundary"))
 		if m.engineStatus == StatusPaused {

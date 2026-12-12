@@ -111,6 +111,7 @@ public actor CommandDispatcher {
                 sessionId: session.id.uuidString,
                 recording: true,
                 locale: session.locale.identifier(.bcp47),
+                recognitionModel: await engine.recognitionModel.rawValue,
                 lowLatencyTranscription: await engine.lowLatencyTranscription
             )
         } catch {
@@ -141,7 +142,7 @@ public actor CommandDispatcher {
         if await engine.status == .paused {
             // A mode-only change is safe without resuming capture. Language
             // and source changes still require an explicit resume.
-            guard let enabled = command.lowLatencyTranscription,
+            guard let enabled = command.lowLatencyTranscription, command.recognitionModel == nil,
                   command.locale == nil, command.device == nil,
                   newSystemAudio == (await engine.isSystemAudioEnabled) else {
                 return DaemonResponse.failure("Press p to resume before changing recording settings")
@@ -162,6 +163,13 @@ public actor CommandDispatcher {
             locale = .current
         }
 
+        // Validate before interrupting local capture. A missing model field
+        // always means local, even after a previous cloud session.
+        guard let selected = RecognitionModel(rawValue: command.recognitionModel ?? "local") else {
+            return DaemonResponse.failure("Unknown recognition model")
+        }
+        do { try await engine.validateModel(selected) }
+        catch { return DaemonResponse.failure(error.localizedDescription) }
         let previousMode = await engine.lowLatencyTranscription
         await engine.stop()
         do {
@@ -169,7 +177,8 @@ public actor CommandDispatcher {
             let session = try await engine.start(
                 locale: locale,
                 device: command.device ?? currentDevice,
-                systemAudio: newSystemAudio
+                systemAudio: newSystemAudio,
+                model: selected
             )
             return DaemonResponse(
                 ok: true,
@@ -179,6 +188,7 @@ public actor CommandDispatcher {
                 device: command.device ?? currentDevice,
                 systemAudio: newSystemAudio,
                 locale: session.locale.identifier(.bcp47),
+                recognitionModel: await engine.recognitionModel.rawValue,
                 lowLatencyTranscription: await engine.lowLatencyTranscription
             )
         } catch {
@@ -208,6 +218,7 @@ public actor CommandDispatcher {
             pausedIndefinitely: pause.indefinite,
             pauseExpiresAt: pause.expiresAt?.timeIntervalSince1970,
             locale: locale.identifier(.bcp47),
+            recognitionModel: await engine.recognitionModel.rawValue,
             lowLatencyTranscription: await engine.lowLatencyTranscription,
             healthPulseAutomatic: healthPulseAutomaticEnabled
         )

@@ -2,6 +2,7 @@ import Foundation
 
 /// A command sent from a client to the daemon over the Unix socket.
 public struct DaemonCommand: Codable, Sendable {
+    public let recognitionModel: String?
     public let lowLatencyTranscription: Bool?
     public let cmd: String
     public let locale: String?
@@ -28,8 +29,10 @@ public struct DaemonCommand: Codable, Sendable {
         events: [String]? = nil,
         autoResumeSeconds: Double? = nil,
         indefinite: Bool? = nil,
+        recognitionModel: String? = nil,
         lowLatencyTranscription: Bool? = nil
     ) {
+        self.recognitionModel = recognitionModel
         self.lowLatencyTranscription = lowLatencyTranscription
         self.cmd = cmd
         self.locale = locale
@@ -43,6 +46,7 @@ public struct DaemonCommand: Codable, Sendable {
 
 /// A response from the daemon to a client command.
 public struct DaemonResponse: Codable, Sendable {
+    public var recognitionModel: String?
     public var lowLatencyTranscription: Bool?
     public var locale: String?
     public var ok: Bool
@@ -96,6 +100,7 @@ public struct DaemonResponse: Codable, Sendable {
         pausedIndefinitely: Bool? = nil,
         pauseExpiresAt: Double? = nil,
         locale: String? = nil,
+        recognitionModel: String? = nil,
         lowLatencyTranscription: Bool? = nil,
         healthPulseOk: Bool? = nil,
         healthPulseTrigger: String? = nil,
@@ -107,6 +112,7 @@ public struct DaemonResponse: Codable, Sendable {
         healthPulseAutomatic: Bool? = nil
     ) {
         self.locale = locale
+        self.recognitionModel = recognitionModel
         self.lowLatencyTranscription = lowLatencyTranscription
         self.ok = ok
         self.sessionId = sessionId
