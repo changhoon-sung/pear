@@ -2,182 +2,73 @@ package ui
 
 import "github.com/charmbracelet/lipgloss"
 
-// Colors used throughout the TUI.
-var (
-	ColorRed     = lipgloss.Color("#FF0000")
-	ColorGreen   = lipgloss.Color("#00FF00")
-	ColorPear    = lipgloss.Color("#C5E063")
-	ColorYellow  = lipgloss.Color("#FFFF00")
-	ColorCyan    = lipgloss.Color("#00FFFF")
-	ColorGray    = lipgloss.Color("#666666")
-	ColorDimGray = lipgloss.Color("#444444")
-	ColorWhite   = lipgloss.Color("#FFFFFF")
-	ColorMagenta = lipgloss.Color("#FF00FF")
+// Leave normal transcript text and the screen background to the terminal.
+// Reserve the brightest yellow for keys, including in confirmation prompts.
+const (
+	ColorPear        = lipgloss.Color("#C5E063")
+	ColorYellow      = lipgloss.Color("#FFFF00")
+	colorText        = lipgloss.Color("#EFF0EB")
+	colorMuted       = lipgloss.Color("#A0A6B0")
+	colorDescription = lipgloss.Color("#B6BCC5")
+	colorPartial     = lipgloss.Color("#B9C2D0")
+	colorMic         = lipgloss.Color("#7FD7BA")
+	colorSystem      = lipgloss.Color("#76C5FA")
+	colorInfo        = lipgloss.Color("#ADEBFC")
+	colorWarning     = lipgloss.Color("#F5B972")
+	colorAlert       = lipgloss.Color("#FF817A")
+	colorDivider     = lipgloss.Color("#596068")
+	colorSelection   = lipgloss.Color("#9BBACE")
+	colorSelectedInk = lipgloss.Color("#18242C")
 )
 
-// Base styles reused by UI components.
 var (
-	TitleStyle = lipgloss.NewStyle().
-			Bold(true).
-			Foreground(ColorCyan)
-
+	TitleStyle    = lipgloss.NewStyle().Foreground(colorText).Bold(true)
 	WordmarkStyle = TitleStyle.Foreground(ColorPear)
+	HeaderStyle   = lipgloss.NewStyle().Foreground(colorInfo)
+	DimStyle      = lipgloss.NewStyle().Foreground(colorMuted)
+	DividerStyle  = lipgloss.NewStyle().Foreground(colorDivider)
+	SelectedStyle = lipgloss.NewStyle().Foreground(colorSelectedInk).Background(colorSelection).Bold(true)
 
-	HeaderStyle = lipgloss.NewStyle().
-			Foreground(ColorCyan)
+	PanelTitleStyle       = TitleStyle
+	PanelTitleActiveStyle = TitleStyle
+	FooterKeyStyle        = lipgloss.NewStyle().Foreground(ColorYellow).Bold(true)
+	FooterDescStyle       = lipgloss.NewStyle().Foreground(colorDescription)
 
-	StatusStyle = lipgloss.NewStyle().
-			Foreground(ColorGray)
+	TimestampStyle   = DimStyle
+	PartialTextStyle = lipgloss.NewStyle().Foreground(colorPartial).Italic(true)
+	DuplicateStyle   = DimStyle.Strikethrough(true)
+	MicLabelStyle    = lipgloss.NewStyle().Foreground(colorMic)
+	SysLabelStyle    = lipgloss.NewStyle().Foreground(colorSystem)
+	LevelPeakStyle   = lipgloss.NewStyle().Foreground(colorWarning)
+	LevelEmptyStyle  = DividerStyle
+	LiveBadgeStyle   = MicLabelStyle.Bold(true)
+	ScrollBadgeStyle = HeaderStyle.Bold(true)
+	SummaryStyle     = HeaderStyle.Bold(true)
 
-	RecordingDotStyle = lipgloss.NewStyle().
-				Foreground(ColorRed).
-				Bold(true)
+	RecordingDotStyle   = lipgloss.NewStyle().Foreground(colorAlert).Bold(true)
+	IdleDotStyle        = DimStyle
+	PausedStyle         = HeaderStyle.Bold(true)
+	DisconnectedStyle   = DimStyle.Bold(true)
+	ModelPreparingStyle = HeaderStyle
+	LastSegWarnStyle    = lipgloss.NewStyle().Foreground(colorWarning)
+	RecoveringStyle     = LastSegWarnStyle.Bold(true)
+	HealMarkerStyle     = LastSegWarnStyle.Italic(true)
+	ErrorTextStyle      = lipgloss.NewStyle().Foreground(colorAlert)
+	ErrorStyle          = ErrorTextStyle.Bold(true)
+	FailedStyle         = ErrorStyle
 
-	IdleDotStyle = lipgloss.NewStyle().
-			Foreground(ColorGray)
-
-	ErrorStyle = lipgloss.NewStyle().
-			Foreground(ColorRed).
-			Bold(true)
-
-	ErrorTextStyle = lipgloss.NewStyle().
-			Foreground(ColorRed)
-
-	PartialTextStyle = lipgloss.NewStyle().
-				Foreground(ColorYellow)
-
-	TimestampStyle = lipgloss.NewStyle().
-			Foreground(ColorGray)
-
-	MicLabelStyle = lipgloss.NewStyle().
-			Foreground(ColorGreen)
-
-	SysLabelStyle = lipgloss.NewStyle().
-			Foreground(ColorCyan)
-
-	PanelTitleStyle = lipgloss.NewStyle().
-			Bold(true).
-			Foreground(ColorWhite)
-
-	PanelTitleActiveStyle = lipgloss.NewStyle().
-				Bold(true).
-				Foreground(ColorCyan)
-
-	SelectedStyle = lipgloss.NewStyle().
-			Foreground(ColorCyan).
-			Bold(true)
-
-	DimStyle = lipgloss.NewStyle().
-			Foreground(ColorGray)
-
-	FooterKeyStyle = lipgloss.NewStyle().
-			Foreground(ColorYellow).
-			Bold(true)
-
-	FooterDescStyle = lipgloss.NewStyle().
-			Foreground(ColorGray)
-
-	DividerStyle = lipgloss.NewStyle().
-			Foreground(ColorDimGray)
-
-	LevelGreenStyle = lipgloss.NewStyle().
-			Foreground(ColorGreen)
-
-	LevelYellowStyle = lipgloss.NewStyle().
-				Foreground(ColorYellow)
-
-	LevelGrayStyle = lipgloss.NewStyle().
-			Foreground(ColorGray)
-
-	LiveBadgeStyle = lipgloss.NewStyle().
-			Foreground(ColorGreen).
-			Bold(true)
-
-	ScrollBadgeStyle = lipgloss.NewStyle().
-				Foreground(ColorYellow).
-				Bold(true)
-
-	SpinnerStyle = lipgloss.NewStyle().
-			Foreground(ColorMagenta)
-
-	MagentaStyle = lipgloss.NewStyle().
-			Foreground(ColorMagenta).
-			Bold(true)
-
-	// U9 — health-surface state styles.
-
-	// PausedStyle: blue/cyan paused indicator.
-	PausedStyle = lipgloss.NewStyle().
-			Foreground(ColorCyan).
-			Bold(true)
-
-	// RecoveringStyle: yellow ⚠ for in-progress pipeline restart (transient).
-	RecoveringStyle = lipgloss.NewStyle().
-			Foreground(ColorYellow).
-			Bold(true)
-
-	// FailedStyle: red ✗ for non-transient surrender.
-	FailedStyle = lipgloss.NewStyle().
-			Foreground(ColorRed).
-			Bold(true)
-
-	// DisconnectedStyle: gray ◌ for daemon socket lost / TUI-side reconnect.
-	// Visually distinct from RECOVERING (which is daemon-internal).
-	DisconnectedStyle = lipgloss.NewStyle().
-				Foreground(ColorGray).
-				Bold(true)
-
-	// LastSegWarnStyle: yellow text for the "last segment Ns ago" annotation
-	// when N >= 60s while not paused.
-	LastSegWarnStyle = lipgloss.NewStyle().
-				Foreground(ColorYellow)
-
-	// HealMarkerStyle: dim yellow inline annotation in the segment timeline.
-	HealMarkerStyle = lipgloss.NewStyle().
-			Foreground(ColorYellow).
-			Italic(true)
-
-	// DuplicateStyle: dim gray + strikethrough for mic segments marked
-	// as duplicates of a sys segment by DedupCoordinator. The same
-	// foreground as DimStyle, with Strikethrough to make the marker
-	// glanceable without removing the text. Used on the segment text,
-	// timestamp, source label, and the inline `↪ dup of #N` suffix.
-	DuplicateStyle = lipgloss.NewStyle().
-			Foreground(ColorGray).
-			Strikethrough(true)
-
-	// FirstLaunchBannerStyle: cyan banner for the consent disclosure on
-	// first launch.
-	FirstLaunchBannerStyle = lipgloss.NewStyle().
-				Foreground(ColorCyan).
-				Bold(true).
+	FirstLaunchBannerStyle = TitleStyle.
 				Border(lipgloss.NormalBorder()).
-				BorderForeground(ColorCyan).
+				BorderForeground(colorInfo).
 				Padding(0, 1)
 
-	// ErrorModalStyle: bordered overlay for the `e` error-history modal.
 	ErrorModalStyle = lipgloss.NewStyle().
 			Border(lipgloss.RoundedBorder()).
-			BorderForeground(ColorRed).
+			BorderForeground(colorAlert).
 			Padding(0, 1)
 
-	// #62 — model readiness surfaces.
-
-	// ModelUnavailableBannerStyle: prominent, persistent red banner shown
-	// when the on-device TRANSCRIPTION model is unavailable on this Mac.
-	// This is the serious case (no transcript possible) — given the same
-	// visual weight as the first-launch consent banner (bordered box) but
-	// in red to signal a hard capability gap.
-	ModelUnavailableBannerStyle = lipgloss.NewStyle().
-					Foreground(ColorRed).
-					Bold(true).
+	ModelUnavailableBannerStyle = ErrorStyle.
 					Border(lipgloss.NormalBorder()).
-					BorderForeground(ColorRed).
+					BorderForeground(colorAlert).
 					Padding(0, 1)
-
-	// ModelPreparingStyle: subtle, non-alarming indicator for a model that
-	// is still loading (transcription "preparing"). Cyan, not bold — sits
-	// quietly in the status bar.
-	ModelPreparingStyle = lipgloss.NewStyle().
-				Foreground(ColorCyan)
 )

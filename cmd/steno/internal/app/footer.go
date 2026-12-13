@@ -50,9 +50,13 @@ func (m Model) renderFooter() string {
 			}
 		}
 		if columns > m.width {
-			return truncateToWidth(ui.FooterKeyStyle.Render("?")+" Help", m.width)
+			return truncateToWidth(renderShortcuts(" ", shortcut{"?", "Help"}), m.width)
 		}
 	}
+	return renderShortcuts(gap, hints...)
+}
+
+func renderShortcuts(gap string, hints ...shortcut) string {
 	parts := make([]string, 0, len(hints))
 	for _, h := range hints {
 		text := ui.FooterKeyStyle.Render(h.key)
@@ -117,10 +121,10 @@ func (m Model) renderHelp() string {
 	start := min(m.helpScroll, max(0, len(lines)-height))
 	view := []string{truncateToWidth(ui.TitleStyle.Render("Shortcuts"), m.width), m.renderStatusBar()}
 	view = append(view, lines[start:min(start+height, len(lines))]...)
-	hint := "? / Esc  Close"
+	hint := ui.FooterKeyStyle.Render("? / Esc") + ui.FooterDescStyle.Render("  Close")
 	if len(lines) > height {
-		hint = "↑↓ Scroll   Esc Close"
+		hint = renderShortcuts("   ", shortcut{"↑↓", "Scroll"}, shortcut{"Esc", "Close"})
 	}
-	view = append(view, truncateToWidth(ui.FooterKeyStyle.Render(hint), m.width))
+	view = append(view, truncateToWidth(hint, m.width))
 	return strings.Join(view, "\n")
 }

@@ -351,13 +351,13 @@ func (m Model) renderArchive() string {
 	a := m.archive
 	if a.confirm == "D" {
 		p := a.rows[a.selected]
-		question := "Delete this session? [y/N]"
+		question := "Delete this session?"
 		if m.width < 26 {
-			question = "Delete session? [y/N]"
+			question = "Delete session?"
 		}
 		lines := []string{ui.TitleStyle.Render("Archive · Delete"), m.renderStatusBar(),
 			"Session " + shortID(a.deleteTarget) + " · " + p.CapturedAt.Local().Format("Jan 02 15:04"),
-			strings.Join(strings.Fields(p.Text), " "), "", "Includes text and audio.", ui.FooterKeyStyle.Render(question)}
+			strings.Join(strings.Fields(p.Text), " "), "", "Includes text and audio.", question + " " + ui.FooterKeyStyle.Render("[y/N]")}
 		for i, line := range lines {
 			lines[i] = truncateToWidth(line, m.width)
 		}
@@ -450,9 +450,10 @@ func (m Model) renderArchive() string {
 		for len(lines) < m.height-3 {
 			lines = append(lines, "")
 		}
-		lines = append(lines, "Enter Full transcript   f Show in Finder   Esc back",
-			"/ search   Tab sessions/passages   ↑↓ select   ←→ page   g refresh",
-			"D Delete   r Transcribe locally   C Nova-3")
+		lines = append(lines,
+			renderShortcuts("   ", shortcut{"Enter", "Full transcript"}, shortcut{"f", "Show in Finder"}, shortcut{"Esc", "back"}),
+			renderShortcuts("   ", shortcut{"/", "search"}, shortcut{"Tab", "sessions/passages"}, shortcut{"↑↓", "select"}, shortcut{"←→", "page"}, shortcut{"g", "refresh"}),
+			renderShortcuts("   ", shortcut{"D", "Delete"}, shortcut{"r", "Transcribe locally"}, shortcut{"C", "Nova-3"}))
 	}
 	for i, line := range lines {
 		lines[i] = truncateToWidth(line, m.width)

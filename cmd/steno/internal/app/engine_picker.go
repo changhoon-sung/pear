@@ -159,7 +159,7 @@ func (m Model) renderEnginePicker() string {
 			source = "microphone and system audio"
 		}
 		body := "Send " + source + " to Deepgram Nova-3? A new session starts. Charges may apply."
-		return strings.Join([]string{ui.TitleStyle.Render("Deepgram Nova-3"), ansi.Wrap(body, width, ""), ui.FooterKeyStyle.Render("Y Send   Esc Back")}, "\n")
+		return strings.Join([]string{ui.TitleStyle.Render("Deepgram Nova-3"), ansi.Wrap(body, width, ""), renderShortcuts("   ", shortcut{"Y", "Send"}, shortcut{"Esc", "Back"})}, "\n")
 	}
 	// Keep all four columns together when their longest labels fit.
 	perRow := engineColumns
@@ -242,12 +242,14 @@ func (m Model) renderEnginePicker() string {
 	if m.height == 0 || m.height > len(lines)+1 {
 		lines = append(lines, ui.DimStyle.Render(note))
 	}
+	navigate := renderShortcuts("   ", shortcut{"←→", "Column"}, shortcut{"↑↓", "Choose"})
+	apply := renderShortcuts("   ", shortcut{"Enter", "Apply"}, shortcut{"Esc", "Cancel"})
 	if width >= 54 {
-		lines = append(lines, "←→ Column   ↑↓ Choose   Enter Apply   Esc Cancel")
+		lines = append(lines, navigate+"   "+apply)
 	} else if m.height > 0 && len(lines)+2 > m.height {
-		lines = append(lines, "←→ ↑↓   Enter   Esc")
+		lines = append(lines, ui.FooterKeyStyle.Render("←→ ↑↓   Enter   Esc"))
 	} else {
-		lines = append(lines, "←→ Column   ↑↓ Choose", "Enter Apply   Esc Cancel")
+		lines = append(lines, navigate, apply)
 	}
 	for i, line := range lines {
 		lines[i] = truncateToWidth(line, width)

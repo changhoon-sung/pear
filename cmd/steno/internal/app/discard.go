@@ -74,6 +74,6 @@ func (m Model) renderDiscard() string {
 	return strings.Join([]string{
 		ui.TitleStyle.Render("Discard session " + shortID(m.discard.target)),
 		m.renderStatusBar(), "", ansi.Wrap(question, max(1, m.width), ""), "",
-		ui.FooterKeyStyle.Render("Discard & quit? [y/N]"),
+		"Discard & quit? " + ui.FooterKeyStyle.Render("[y/N]"),
 	}, "\n")
 }

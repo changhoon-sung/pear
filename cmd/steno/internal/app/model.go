@@ -2287,29 +2287,22 @@ func renderLevelMeter(label string, level float32) string {
 }
 
 func renderMeterCells(label string, filled int) string {
-	const barLen = meterCells
-
+	source := ui.MicLabelStyle
+	if label == "SYS" {
+		source = ui.SysLabelStyle
+	}
 	var bar string
-	for i := 0; i < barLen; i++ {
-		if i < filled {
-			pct := float32(i) / float32(barLen)
-			if pct > 0.6 {
-				bar += ui.LevelYellowStyle.Render("█")
-			} else {
-				bar += ui.LevelGreenStyle.Render("█")
-			}
-		} else {
-			bar += ui.LevelGrayStyle.Render("░")
+	for i := 0; i < meterCells; i++ {
+		switch {
+		case i >= filled:
+			bar += ui.LevelEmptyStyle.Render("░")
+		case float32(i)/float32(meterCells) > 0.6:
+			bar += ui.LevelPeakStyle.Render("█")
+		default:
+			bar += source.Render("█")
 		}
 	}
-
-	var styledLabel string
-	if label == "SYS" {
-		styledLabel = ui.SysLabelStyle.Render(label)
-	} else {
-		styledLabel = ui.MicLabelStyle.Render(label)
-	}
-	return styledLabel + " " + bar
+	return source.Render(label) + " " + bar
 }
 
 func (m Model) renderTopicPanel(width, height int) string {
@@ -2425,7 +2418,7 @@ func (m Model) renderTranscriptPanel(width, height int) string {
 	}
 
 	if m.showSummary {
-		badge = ui.MagentaStyle.Render(" SUMMARY")
+		badge = ui.SummaryStyle.Render(" SUMMARY")
 	}
 
 	if m.focusedPanel == FocusTranscript {
@@ -2579,9 +2572,9 @@ func (m Model) renderTranscriptPanel(width, height int) string {
 				continue
 			}
 			ts := ui.TimestampStyle.Render(time.Now().Format("[15:04:05]"))
-			src := ui.PartialTextStyle.Render("[MIC] ")
+			src := ui.MicLabelStyle.Render("[MIC] ")
 			if pSource == "systemAudio" {
-				src = ui.PartialTextStyle.Render("[SYS] ")
+				src = ui.SysLabelStyle.Render("[SYS] ")
 			}
 			wrapped := wrapText(pText+"▌", textWidth)
 			partial := ui.PartialTextStyle.Render(wrapped[0])
