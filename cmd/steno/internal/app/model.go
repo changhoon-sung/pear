@@ -1991,7 +1991,7 @@ func (m Model) renderErrorModal() string {
 }
 
 func (m Model) renderHeader() string {
-	title := ui.TitleStyle.Render("PEAR")
+	title := ui.WordmarkStyle.Render("PEAR")
 	if m.recognitionModel == "nova-3" {
 		title += " [CLOUD · Deepgram Nova-3]"
 	}

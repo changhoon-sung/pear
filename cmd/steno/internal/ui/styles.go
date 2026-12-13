@@ -6,6 +6,7 @@ import "github.com/charmbracelet/lipgloss"
 var (
 	ColorRed     = lipgloss.Color("#FF0000")
 	ColorGreen   = lipgloss.Color("#00FF00")
+	ColorPear    = lipgloss.Color("#C5E063")
 	ColorYellow  = lipgloss.Color("#FFFF00")
 	ColorCyan    = lipgloss.Color("#00FFFF")
 	ColorGray    = lipgloss.Color("#666666")
@@ -19,6 +20,8 @@ var (
 	TitleStyle = lipgloss.NewStyle().
 			Bold(true).
 			Foreground(ColorCyan)
+
+	WordmarkStyle = TitleStyle.Foreground(ColorPear)
 
 	HeaderStyle = lipgloss.NewStyle().
 			Foreground(ColorCyan)
