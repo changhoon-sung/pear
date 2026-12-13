@@ -173,7 +173,7 @@ struct MigrationTests {
         try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: tmpDir) }
 
-        let dbURL = tmpDir.appendingPathComponent("steno.sqlite")
+        let dbURL = tmpDir.appendingPathComponent("pear.sqlite")
 
         // Step 1: open with prior-schema migrations only.
         do {
@@ -317,7 +317,7 @@ struct MigrationTests {
         try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: tmpDir) }
 
-        let dbURL = tmpDir.appendingPathComponent("steno.sqlite")
+        let dbURL = tmpDir.appendingPathComponent("pear.sqlite")
 
         // First open runs all migrations.
         let q1 = try DatabaseConfiguration.makeQueue(at: dbURL)
@@ -514,7 +514,7 @@ struct MigrationTests {
         try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: tmpDir) }
 
-        let dbURL = tmpDir.appendingPathComponent("steno.sqlite")
+        let dbURL = tmpDir.appendingPathComponent("pear.sqlite")
         let dbQueue = try DatabaseConfiguration.makeQueue(at: dbURL)
 
         let mode = try dbQueue.read { db in

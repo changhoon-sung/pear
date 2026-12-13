@@ -17,7 +17,7 @@ import (
 // TestMain suppresses the first-launch banner globally for the test
 // suite; individual banner tests opt back in via `m.showFirstLaunchBanner = true`.
 func TestMain(m *testing.M) {
-	os.Setenv("STENO_SUPPRESS_FIRST_LAUNCH_BANNER", "1")
+	os.Setenv("PEAR_SUPPRESS_FIRST_LAUNCH_BANNER", "1")
 	os.Exit(m.Run())
 }
 
@@ -1368,7 +1368,7 @@ func TestFirstLaunchBannerDismissedOnAnyKey(t *testing.T) {
 	// real Application Support directory.
 	tmp := t.TempDir()
 	t.Setenv("HOME", tmp)
-	t.Setenv("STENO_SUPPRESS_FIRST_LAUNCH_BANNER", "0")
+	t.Setenv("PEAR_SUPPRESS_FIRST_LAUNCH_BANNER", "0")
 
 	m := New()
 	if !m.showFirstLaunchBanner {
@@ -1717,7 +1717,7 @@ func TestFirstLaunchBannerShowsWhenMarkerPathUnresolvable(t *testing.T) {
 	// an error → firstLaunchMarkerPath returns "" → safe default
 	// must show the banner.
 	t.Setenv("HOME", "")
-	t.Setenv("STENO_SUPPRESS_FIRST_LAUNCH_BANNER", "0")
+	t.Setenv("PEAR_SUPPRESS_FIRST_LAUNCH_BANNER", "0")
 
 	if !shouldShowFirstLaunchBanner() {
 		t.Error("banner should show when HOME is unresolvable (over-disclose default)")
@@ -1730,7 +1730,7 @@ func TestFirstLaunchBannerShowsWhenMarkerPathUnresolvable(t *testing.T) {
 func TestFirstLaunchBannerHidesWhenMarkerPresent(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("HOME", tmp)
-	t.Setenv("STENO_SUPPRESS_FIRST_LAUNCH_BANNER", "0")
+	t.Setenv("PEAR_SUPPRESS_FIRST_LAUNCH_BANNER", "0")
 
 	// Create the marker.
 	path := firstLaunchMarkerPath()
@@ -1756,7 +1756,7 @@ func TestFirstLaunchBannerHidesWhenMarkerPresent(t *testing.T) {
 func TestFirstLaunchBannerShowsWhenMarkerAbsent(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("HOME", tmp)
-	t.Setenv("STENO_SUPPRESS_FIRST_LAUNCH_BANNER", "0")
+	t.Setenv("PEAR_SUPPRESS_FIRST_LAUNCH_BANNER", "0")
 
 	if !shouldShowFirstLaunchBanner() {
 		t.Error("banner should show when marker is absent on a fresh HOME")

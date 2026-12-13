@@ -15,7 +15,7 @@ struct DaemonControlTests {
     }
 
     @Test func parsesFirstIntegerToken() {
-        #expect(DaemonController.parsePID("12345 steno-daemon") == 12345)
+        #expect(DaemonController.parsePID("12345 pear-daemon") == 12345)
     }
 
     @Test func returnsNilForNonNumeric() {

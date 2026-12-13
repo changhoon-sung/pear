@@ -1,13 +1,13 @@
-# Steno SQLite Schema
+# Pear SQLite Schema
 
-This directory documents the SQLite schema shared between Steno's two components:
+This directory documents the SQLite schema shared between Pear's two components:
 
-- **steno-daemon** (Swift) — writes sessions, finalized segments, the live feed and the personal audio archive
-- **steno** (Go) — reads for TUI display and MCP queries
+- **pear-daemon** (Swift) — writes sessions, finalized segments, the live feed and the personal audio archive
+- **pear** (Go) — reads for TUI display and MCP queries
 
 ## Database Location
 
-`~/Library/Application Support/Steno/steno.sqlite`
+`~/Library/Application Support/Pear/pear.sqlite`
 
 WAL mode is used for concurrent read/write access. The Swift writer enables it
 explicitly via `PRAGMA journal_mode = WAL` in `DatabaseConfiguration.prepareDatabase`

@@ -96,14 +96,14 @@ struct TranscriptView: View {
         switch model.status {
         case .connecting, .starting:
             return ("waveform.badge.magnifyingglass", Theme.accent.opacity(0.7),
-                    "Connecting", "Starting Steno and connecting to the recorder…")
+                    "Connecting", "Starting Pear and connecting to the recorder…")
         case .disconnected:
             return ("waveform.slash", Theme.idle,
                     "Disconnected", "Lost contact with the recorder. Reconnecting…")
         case .error:
             return ("exclamationmark.triangle", Theme.recording,
                     "Recording stopped",
-                    "Steno can't capture audio. Grant Microphone and Screen\nRecording access in System Settings, then try again.")
+                    "Pear can't capture audio. Grant Microphone and Screen\nRecording access in System Settings, then try again.")
         case .paused:
             return ("pause.circle", Theme.accent.opacity(0.7),
                     "Paused", "Recording is paused. Resume to keep transcribing.")

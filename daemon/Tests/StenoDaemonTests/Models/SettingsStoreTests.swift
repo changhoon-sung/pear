@@ -65,7 +65,7 @@ struct SettingsStoreTests {
         defer { try? FileManager.default.removeItem(at: dir) }
 
         let url = dir
-            .appendingPathComponent("Steno", isDirectory: true)
+            .appendingPathComponent("Pear", isDirectory: true)
             .appendingPathComponent("settings.json")
         let store = FileSettingsStore(url: url)
 

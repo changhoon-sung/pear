@@ -199,7 +199,7 @@ public final class AudioDeviceObserver: @unchecked Sendable {
         self.deviceUIDProvider = deviceUIDProvider
         self.formatProvider = formatProvider
         self.debounceQueue = DispatchQueue(
-            label: "com.steno.audio-device-observer.debounce",
+            label: "com.pear.audio-device-observer.debounce",
             qos: .userInitiated
         )
     }

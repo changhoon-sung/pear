@@ -32,7 +32,7 @@ public enum PowerAssertionError: Error, Equatable {
 ///     dropped engine never leaks an assertion.
 ///
 /// Discoverability: the `name` shows up in `pmset -g assertions` so the
-/// user can see exactly which Steno session is preventing system idle
+/// user can see exactly which Pear session is preventing system idle
 /// sleep.
 public final class PowerAssertion: PowerAssertionManaging, @unchecked Sendable {
 
@@ -42,7 +42,7 @@ public final class PowerAssertion: PowerAssertionManaging, @unchecked Sendable {
     private let assertionType: String = kIOPMAssertionTypePreventUserIdleSystemSleep as String
 
     /// Identifier shown in `pmset -g assertions` so the user can see
-    /// which Steno process holds the assertion.
+    /// which Pear process holds the assertion.
     public let name: String
 
     /// Lock guarding the optional assertion ID. Acquire/release can
@@ -51,7 +51,7 @@ public final class PowerAssertion: PowerAssertionManaging, @unchecked Sendable {
     private let lock = NSLock()
     private var assertionID: IOPMAssertionID?
 
-    public init(name: String = "Steno: capturing audio") {
+    public init(name: String = "Pear: capturing audio") {
         self.name = name
     }
 

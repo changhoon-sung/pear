@@ -3,7 +3,7 @@ import SQLite3
 
 private let SQLITE_TRANSIENT = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
-/// Minimal read-only SQLite reader over the daemon's `steno.sqlite`.
+/// Minimal read-only SQLite reader over the daemon's `pear.sqlite`.
 ///
 /// Opens the database `SQLITE_OPEN_READONLY`; the daemon is the sole writer and
 /// keeps WAL active, so the app only ever reads regenerable view data
@@ -12,7 +12,7 @@ private let SQLITE_TRANSIENT = unsafeBitCast(-1, to: sqlite3_destructor_type.sel
 /// `topics` and `summaries` do not have a `duplicate_of` column.
 public final class SQLiteReader: @unchecked Sendable {
     private var db: OpaquePointer?
-    private let queue = DispatchQueue(label: "steno.sqlite.reader")
+    private let queue = DispatchQueue(label: "pear.sqlite.reader")
 
     public init?(path: String = StenoPaths.databaseURL.path) {
         var handle: OpaquePointer?

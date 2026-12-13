@@ -1,5 +1,5 @@
 // Package daemon provides the client and protocol types for communicating with
-// steno-daemon over a Unix socket using NDJSON.
+// pear-daemon over a Unix socket using NDJSON.
 package daemon
 
 // Command is sent from a client to the daemon.

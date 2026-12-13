@@ -3,26 +3,26 @@ import Foundation
 /// File-system locations shared with the daemon. Mirrors the daemon's
 /// `DaemonPaths` so the app reads/writes the same socket, DB, and PID file.
 public enum StenoPaths {
-    /// `~/Library/Application Support/Steno/`
+    /// `~/Library/Application Support/Pear/`
     public static var baseDirectory: URL {
         FileManager.default
             .urls(for: .applicationSupportDirectory, in: .userDomainMask)
             .first!
-            .appendingPathComponent("Steno", isDirectory: true)
+            .appendingPathComponent("Pear", isDirectory: true)
     }
 
-    /// `~/Library/Application Support/Steno/steno.sock`
+    /// `~/Library/Application Support/Pear/pear.sock`
     public static var socketPath: String {
-        baseDirectory.appendingPathComponent("steno.sock").path
+        baseDirectory.appendingPathComponent("pear.sock").path
     }
 
-    /// `~/Library/Application Support/Steno/steno.sqlite`
+    /// `~/Library/Application Support/Pear/pear.sqlite`
     public static var databaseURL: URL {
-        baseDirectory.appendingPathComponent("steno.sqlite")
+        baseDirectory.appendingPathComponent("pear.sqlite")
     }
 
-    /// `~/Library/Application Support/Steno/steno.pid`
+    /// `~/Library/Application Support/Pear/pear.pid`
     public static var pidFilePath: String {
-        baseDirectory.appendingPathComponent("steno.pid").path
+        baseDirectory.appendingPathComponent("pear.pid").path
     }
 }

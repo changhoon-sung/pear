@@ -7,14 +7,14 @@ import Testing
 /// Optional on-device smoke test. Feed a 16 kHz mono speech fixture at capture
 /// speed through the real analyzer without touching a microphone or daemon.
 struct LocalReplayTests {
-    @Test(.enabled(if: ProcessInfo.processInfo.environment["STENO_REPLAY_AUDIO"] != nil))
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["PEAR_REPLAY_AUDIO"] != nil))
     @MainActor func localReplay() async throws {
-        let path = try #require(ProcessInfo.processInfo.environment["STENO_REPLAY_AUDIO"])
+        let path = try #require(ProcessInfo.processInfo.environment["PEAR_REPLAY_AUDIO"])
         let file = try AVAudioFile(forReading: URL(fileURLWithPath: path))
         let sources = MockAudioSourceFactory()
         try #require(file.processingFormat == sources.micFormat)
         let queue: DatabaseQueue
-        if let dir = ProcessInfo.processInfo.environment["STENO_REPLAY_DIRECTORY"] {
+        if let dir = ProcessInfo.processInfo.environment["PEAR_REPLAY_DIRECTORY"] {
             let fixture = URL(fileURLWithPath: dir).appendingPathComponent("replay-\(UUID()).sqlite")
             queue = try DatabaseConfiguration.makeQueue(at: fixture)
         } else {
@@ -28,7 +28,7 @@ struct LocalReplayTests {
             speechRecognizerFactory: DefaultSpeechRecognizerFactory(),
             delegate: delegate, archive: AudioArchive(queue: queue),
             lowLatencyTranscription: true)
-        let locale = ProcessInfo.processInfo.environment["STENO_REPLAY_LOCALE"] ?? "en-US"
+        let locale = ProcessInfo.processInfo.environment["PEAR_REPLAY_LOCALE"] ?? "en-US"
         _ = try await engine.start(locale: Locale(identifier: locale))
         let clock = ContinuousClock()
         var next = clock.now

@@ -3,7 +3,7 @@ import Foundation
 /// Reads and writes `StenoSettings`.
 ///
 /// Persistence used to live on `StenoSettings` itself, as `load()` / `save()`
-/// statics pointed at a hardcoded `~/Library/Application Support/Steno/
+/// statics pointed at a hardcoded `~/Library/Application Support/Pear/
 /// settings.json`. Any code that persisted settings therefore wrote that one
 /// real file — including the daemon's own unit tests, which rewrote the
 /// settings of whoever ran the suite (#116). Behind a protocol, a caller

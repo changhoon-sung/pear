@@ -114,7 +114,7 @@ struct EnginePopover: View {
                 }
             }
 
-            Text("Restarting brings the recorder down and back up. macOS attributes microphone access to whoever launches it — relaunching from Steno can also fix permission prompts.")
+            Text("Restarting brings the recorder down and back up. macOS attributes microphone access to whoever launches it — relaunching from Pear can also fix permission prompts.")
                 .font(.system(size: 10))
                 .foregroundStyle(.tertiary)
                 .padding(.top, 10)

@@ -11,7 +11,7 @@
 //
 // Two rules, and a mutating live test needs both:
 //
-//  1. Opt in. STENO_LIVE_TESTS=1 must be set, so a plain `go test ./...`
+//  1. Opt in. PEAR_LIVE_TESTS=1 must be set, so a plain `go test ./...`
 //     cannot touch anyone's daemon by accident. `make test-live` sets it;
 //     `make test` deliberately does not.
 //  2. Put it back. Require captures the daemon's state up front and
@@ -29,7 +29,7 @@ import (
 )
 
 // EnvVar must be set to "1" for a mutating live-daemon test to run.
-const EnvVar = "STENO_LIVE_TESTS"
+const EnvVar = "PEAR_LIVE_TESTS"
 
 // State is the part of a `status` response that decides whether a mutating
 // live test may run, and what it has to put back when it is done.

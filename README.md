@@ -1,6 +1,8 @@
-# Independent Steno
+# Pear
 
-Read live captions in your terminal while Claude, Codex or another MCP client follows the same conversation. Steno runs on Apple Silicon Macs with macOS 26 or later. The terminal shows provisional words as you speak. The daemon stores finalized text, microphone audio and system audio in a personal archive.
+**Persistent Ear for Agents** gives your agents context from the conversations around you. Follow live captions in the terminal while Claude, Codex or another MCP client follows finalized speech. Each agent can join a conversation in progress, catch up after a pause and search earlier sessions when it needs more context.
+
+Pear runs on Apple Silicon Macs with macOS 26 or later. The daemon stores finalized text, microphone audio and system audio in a local archive.
 
 This project continues from [Steno](https://github.com/jwulff/steno) at `7d180eb`. Its builds and releases are independent of Rebasync. See the [product intent](docs/intent/independent-steno.md).
 
@@ -12,12 +14,25 @@ Use Xcode 27 with Swift 6.4 and the macOS 27 SDK, plus Go 1.24 or newer. Run the
 make test
 make build
 make install
-~/.local/bin/steno
 ```
 
-Installation replaces the binaries in `~/.local/bin`. Quit a previous Steno session before switching versions. An already running daemon continues to use its original binary. The first independent daemon launch adds tables to the existing SQLite database. Older transcripts remain searchable. Audio is available only for recordings made with archiving enabled.
+This installs `pear` and `pear-daemon` in `~/.local/bin`. If you have a Steno archive, import it **before the first launch**. Otherwise, run `~/.local/bin/pear` to start.
 
-Launching the terminal UI starts recording. Allow microphone access and Screen & System Audio Recording for the second input. On first use, Apple speech assets and optional speaker models may require a download. With the speech model installed, local recognition works offline. Quitting the owning terminal stops its daemon. A separately started `steno-daemon run` can record in the background.
+### Import Steno once
+
+Quit the Steno recorder. From the checkout where you built Pear, run the following command with Python 3 available.
+
+```sh
+scripts/migrate-steno
+```
+
+The script opens `~/Library/Application Support/Steno/steno.sqlite` read-only and uses SQLite backup to include committed changes in the write-ahead log. It upgrades a private copy using `pear-daemon prepare-db`, checks database integrity and compares every session, segment, topic and summary. Only then does it publish `~/Library/Application Support/Pear/pear.sqlite`. It refuses to overwrite an existing archive or import an active recording.
+
+The original stays in place. Pear reads only its own database. No settings or credentials are imported. Old transcripts are searchable, with audio available only for recordings that actually saved it. Point MCP clients at `pear --mcp` and restart their connections.
+
+### Start recording
+
+Run `~/.local/bin/pear` to start the terminal UI and recording. Allow microphone access and Screen & System Audio Recording for the second input. On first use, Apple speech assets and optional speaker models may require a download. With the speech model installed, local recognition works offline. Quitting the owning terminal stops its daemon. A separately started `pear-daemon run` can record in the background.
 
 ## Live controls
 
@@ -58,14 +73,14 @@ Time bounds include the start and exclude the end. Use local dates, local times 
 - On a completed session, `r` transcribes both available tracks locally. Uppercase `C` followed by typing `SEND` and Enter uploads the entire selected session to [Deepgram](https://developers.deepgram.com/reference/speech-to-text/listen-pre-recorded) for one transcription. Both actions preserve the original and add searchable passages outside the live feed. Each block is transcribed separately, so words near a block boundary may lose context.
 - Uppercase `D` followed by typing `DELETE` and Enter permanently removes that session, its passages and both tracks from the database. Active sessions and the current pause marker are protected. SQLite may reuse the freed space without shrinking the file.
 
-The archive lives at `~/Library/Application Support/Steno/steno.sqlite`. Each input goes to live recognition as PCM. A separate encoder stores mono AAC-LC at a target of 48 kbps per input in approximately 15-second M4A blocks. Two continuous inputs use about 43 MB per hour before overhead. Blocks become playable when saved. A normal pause or stop flushes the tail. A crash can lose the open block. No age, size or minimum-length rule deletes recordings. Monitor free space and back up the database using a SQLite-aware tool.
+The archive lives at `~/Library/Application Support/Pear/pear.sqlite`. Each input goes to live recognition as PCM. A separate encoder stores mono AAC-LC at a target of 48 kbps per input in approximately 15-second M4A blocks. Two continuous inputs use about 43 MB per hour before overhead. Blocks become playable when saved. A normal pause or stop flushes the tail. A crash can lose the open block. No age, size or minimum-length rule deletes recordings. Monitor free space and back up the database using a SQLite-aware tool.
 
 ## Follow a conversation over MCP
 
 Register the installed binary with the client. The MCP process opens SQLite read-only and never starts capture.
 
 ```json
-{"mcpServers":{"steno":{"command":"steno","args":["--mcp"]}}}
+{"mcpServers":{"pear":{"command":"pear","args":["--mcp"]}}}
 ```
 
 Call `follow_transcript` with `{}` once to attach at the current position, or with `{"after_cursor":0}` to start from the beginning. Each agent saves its own returned `next_cursor`. Pass it back even when a response was empty. For example, a client caught up at cursor 81 can wait up to ten seconds.
@@ -80,14 +95,14 @@ Call `follow_transcript` with `{}` once to attach at the current position, or wi
 
 Drain `has_more` immediately. The cursor follows database commits across sessions and late finalizations. Duplicates already marked at read time are skipped. Later deduplication and speaker changes leave delivered entries alone. Reusing an older cursor intentionally replays history.
 
-Use `search_archive` with optional `query`, `session_id`, `speaker_id`, `source` (`microphone` or `systemAudio`), RFC 3339 `from` and `until`, `limit` and `offset`. A passage ID works with `steno-daemon archive play ID`. The original tools remain available, including `read_transcript` with a per-session sequence. Agents can summarize the text themselves. MCP never returns audio.
+Use `search_archive` with optional `query`, `session_id`, `speaker_id`, `source` (`microphone` or `systemAudio`), RFC 3339 `from` and `until`, `limit` and `offset`. A passage ID works with `pear-daemon archive play ID`. The original tools remain available, including `read_transcript` with a per-session sequence. Agents can summarize the text themselves. MCP never returns audio.
 
 ## Measuring latency
 
 While recording a representative conversation, run `scripts/measure-feed --seconds 600`. It starts a separate MCP reader and prints per-source counts and latency estimates without printing words. It compares the recognized audio end with the time the MCP response arrives. The estimate includes polling, depends on the recognizer's reported ranges, and omits utterances that produced no result. Check missing speech and true utterance boundaries against audio separately. The one-second target requires real conversation measurements.
 
-For an isolated local smoke test, point `STENO_REPLAY_AUDIO` at a 16 kHz mono speech file and run `swift test --filter LocalReplayTests` inside `daemon/`. The test uses mock capture and Apple speech recognition. It leaves the running daemon alone.
+For an isolated local smoke test, point `PEAR_REPLAY_AUDIO` at a 16 kHz mono speech file and run `swift test --filter LocalReplayTests` inside `daemon/`. The test uses mock capture and Apple speech recognition. It leaves the running daemon alone.
 
 ## Development
 
-The Swift daemon owns capture, recognition, the [SQLite schema](schema/README.md) and archive operations. The Go binary provides the terminal UI and MCP server. The two processes exchange newline-delimited JSON on a Unix socket. `make test` runs daemon, Go and native app tests. `make test-live` interacts with real capture and can interrupt a session.
+The Swift daemon owns capture, recognition, the [SQLite schema](schema/README.md) and archive operations. The Go binary provides the terminal UI and MCP server. The two processes exchange newline-delimited JSON on a Unix socket. `make test` runs daemon, Go and native app tests. After `make build`, run `python3 scripts/test-migrate-steno.py` to test the one-time import on temporary databases. `make test-live` interacts with real capture and can interrupt a session.

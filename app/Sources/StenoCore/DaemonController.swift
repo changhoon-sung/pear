@@ -4,7 +4,7 @@ import Darwin
 /// Inspects and controls the daemon *process* (as opposed to `DaemonClient`,
 /// which talks to it over the socket). Reads the PID file, checks liveness,
 /// and can stop/restart the daemon — but only ever signals a PID it can
-/// confirm is actually `steno-daemon`, so a reused PID is never killed.
+/// confirm is actually `pear-daemon`, so a reused PID is never killed.
 public struct DaemonController: Sendable {
     private let launcher: DaemonLauncher
     private let socketPath: String
@@ -48,15 +48,15 @@ public struct DaemonController: Sendable {
         return String(decoding: buffer[0..<Int(n)], as: UTF8.self)
     }
 
-    /// Confirms a PID is the steno-daemon binary — the guard before any signal.
+    /// Confirms a PID is the pear-daemon binary — the guard before any signal.
     public func isDaemonProcess(_ pid: Int) -> Bool {
         guard let path = executablePath(pid) else { return false }
-        return (path as NSString).lastPathComponent == "steno-daemon"
+        return (path as NSString).lastPathComponent == "pear-daemon"
     }
 
     public var socketIsAlive: Bool { launcher.socketIsAlive() }
 
-    /// PID iff a confirmed, live steno-daemon process is recorded; else nil.
+    /// PID iff a confirmed, live pear-daemon process is recorded; else nil.
     public func runningDaemonPID() -> Int? {
         guard let pid = readPID(), processAlive(pid), isDaemonProcess(pid) else { return nil }
         return pid

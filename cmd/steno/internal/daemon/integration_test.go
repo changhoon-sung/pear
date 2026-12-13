@@ -14,7 +14,7 @@ import (
 // TestLiveDaemonStartStop tests starting and stopping recording via the daemon.
 // Uses a single connection for both commands and events, matching how the TUI works.
 //
-// Mutating: gated behind STENO_LIVE_TESTS=1, state restored on cleanup.
+// Mutating: gated behind PEAR_LIVE_TESTS=1, state restored on cleanup.
 func TestLiveDaemonStartStop(t *testing.T) {
 	client := livetest.Require(t)
 
@@ -80,7 +80,7 @@ func TestLiveDaemonStartStop(t *testing.T) {
 // TestLiveDaemonEventStream tests subscribing to events and receiving them.
 // Uses a separate connection for the event stream.
 //
-// Mutating: gated behind STENO_LIVE_TESTS=1, state restored on cleanup.
+// Mutating: gated behind PEAR_LIVE_TESTS=1, state restored on cleanup.
 func TestLiveDaemonEventStream(t *testing.T) {
 	cmdClient := livetest.Require(t)
 

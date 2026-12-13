@@ -7,7 +7,7 @@ struct InstallCommand: ParsableCommand {
         abstract: "Install launchd plist for automatic startup"
     )
 
-    @Option(name: .long, help: "Path to the steno-daemon executable")
+    @Option(name: .long, help: "Path to the pear-daemon executable")
     var executablePath: String?
 
     func run() throws {

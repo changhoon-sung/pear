@@ -70,11 +70,11 @@ struct MenuBarView: View {
             Divider()
 
             VStack(spacing: 2) {
-                MenuButton("Open Steno", systemImage: "macwindow") {
+                MenuButton("Open Pear", systemImage: "macwindow") {
                     openWindow(id: "main")
                     NSApp.activate(ignoringOtherApps: true)
                 }
-                MenuButton("Quit Steno", systemImage: "power") {
+                MenuButton("Quit Pear", systemImage: "power") {
                     NSApp.terminate(nil)
                 }
             }

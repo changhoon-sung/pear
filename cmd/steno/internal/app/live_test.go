@@ -14,7 +14,7 @@ import (
 // TestLiveTUIFlow exercises the full TUI model lifecycle against a running daemon.
 //
 // Mutating: it stops and starts the real daemon, so livetest.Require gates
-// it behind STENO_LIVE_TESTS=1 and restores the state it found (#110).
+// it behind PEAR_LIVE_TESTS=1 and restores the state it found (#110).
 func TestLiveTUIFlow(t *testing.T) {
 	client := livetest.Require(t)
 	sockPath := daemon.SocketPath()

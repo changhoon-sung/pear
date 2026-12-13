@@ -11,7 +11,7 @@ import (
 
 func registerOverview(s *server.MCPServer, store *db.Store) {
 	tool := mcp.NewTool("get_overview",
-		mcp.WithDescription("Get a high-level summary of the Steno database — total sessions, active session, recent sessions with topic counts, and date range. Start here to orient yourself. When a session is active, `active_session_lag` reports how far transcription has fallen behind the audio."),
+		mcp.WithDescription("Get a high-level summary of the Pear database — total sessions, active session, recent sessions with topic counts, and date range. Start here to orient yourself. When a session is active, `active_session_lag` reports how far transcription has fallen behind the audio."),
 	)
 
 	s.AddTool(tool, func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {

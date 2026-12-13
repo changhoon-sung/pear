@@ -1,6 +1,6 @@
 import Foundation
 
-// Wire types for the steno-daemon NDJSON protocol.
+// Wire types for the pear-daemon NDJSON protocol.
 //
 // These mirror the daemon's own structs in
 // `daemon/Sources/StenoDaemon/Socket/DaemonProtocol.swift`. Both ends are

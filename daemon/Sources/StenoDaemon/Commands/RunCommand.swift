@@ -7,10 +7,10 @@ struct RunCommand: ParsableCommand {
         abstract: "Start the daemon in the foreground"
     )
 
-    @Option(name: .long, help: "Socket path (default: ~/Library/Application Support/Steno/steno.sock)")
+    @Option(name: .long, help: "Socket path (default: ~/Library/Application Support/Pear/pear.sock)")
     var socketPath: String?
 
-    @Option(name: .long, help: "Database path (default: ~/Library/Application Support/Steno/steno.sqlite)")
+    @Option(name: .long, help: "Database path (default: ~/Library/Application Support/Pear/pear.sqlite)")
     var dbPath: String?
 
     @Option(name: .long, help: "Exit when this owning TUI process exits (including crashes)")
@@ -51,7 +51,7 @@ struct RunCommand: ParsableCommand {
         let pidFile = PIDFile()
         guard try pidFile.acquire() else {
             let (_, existingPID) = pidFile.isRunning()
-            print("steno-daemon: another instance is already running (PID \(existingPID ?? 0))")
+            print("pear-daemon: another instance is already running (PID \(existingPID ?? 0))")
             throw ExitCode.failure
         }
 
@@ -62,7 +62,7 @@ struct RunCommand: ParsableCommand {
         // via dispatchMain(). SpeechAnalyzer requires the main RunLoop.
         Task {
             do {
-                log.info("Starting steno-daemon (PID \(ProcessInfo.processInfo.processIdentifier))")
+                log.info("Starting pear-daemon (PID \(ProcessInfo.processInfo.processIdentifier))")
 
                 // 3. Initialize database
                 let dbURL = dbPath.map { URL(fileURLWithPath: $0) } ?? DaemonPaths.databaseURL
@@ -75,7 +75,7 @@ struct RunCommand: ParsableCommand {
                 // #116: the daemon is the only thing that owns the real
                 // settings file. It reads through the same store it later
                 // hands the engine, so there is one path to that file.
-                let settingsURL = ProcessInfo.processInfo.environment["STENO_SETTINGS_PATH"]
+                let settingsURL = ProcessInfo.processInfo.environment["PEAR_SETTINGS_PATH"]
                     .map { URL(fileURLWithPath: $0) } ?? DaemonPaths.settingsURL
                 let settingsStore = FileSettingsStore(url: settingsURL)
                 let settings: StenoSettings
@@ -267,12 +267,12 @@ struct RunCommand: ParsableCommand {
 
                 try await server.start(at: sockPath)
                 log.info("Listening on \(sockPath)")
-                print("steno-daemon: listening on \(sockPath)")
+                print("pear-daemon: listening on \(sockPath)")
 
                 // 7. Await shutdown signal
                 for await signal in makeSignalStream() {
                     log.info("Received \(String(describing: signal)), shutting down...")
-                    print("steno-daemon: shutting down...")
+                    print("pear-daemon: shutting down...")
                     break
                 }
 

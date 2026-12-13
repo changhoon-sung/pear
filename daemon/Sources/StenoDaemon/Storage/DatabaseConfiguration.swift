@@ -1,9 +1,9 @@
 import Foundation
 import GRDB
 
-/// Configuration and migration management for the Steno database.
+/// Configuration and migration management for the Pear database.
 public enum DatabaseConfiguration {
-    /// Create a configured DatabaseQueue for Steno at the specified URL.
+    /// Create a configured DatabaseQueue for Pear at the specified URL.
     ///
     /// - Parameter url: The file URL for the database.
     /// - Returns: A configured and migrated DatabaseQueue.
@@ -54,13 +54,7 @@ public enum DatabaseConfiguration {
 
     /// Default database URL in Application Support directory.
     public static var defaultURL: URL {
-        let appSupport = FileManager.default.urls(
-            for: .applicationSupportDirectory,
-            in: .userDomainMask
-        ).first!
-        return appSupport
-            .appendingPathComponent("Steno", isDirectory: true)
-            .appendingPathComponent("steno.sqlite")
+        DaemonPaths.databaseURL
     }
 
     // MARK: - Migrations

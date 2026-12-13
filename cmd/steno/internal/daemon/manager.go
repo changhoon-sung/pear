@@ -27,12 +27,12 @@ const ghostTerminationDeadline = 3 * time.Second
 // lookup (ps) before giving up and treating the PID as unidentifiable.
 const processIdentifyTimeout = 2 * time.Second
 
-// daemonExecutableBasename is the basename we expect for a real steno-daemon.
+// daemonExecutableBasename is the basename we expect for a real pear-daemon.
 // We match by basename rather than full path because the binary may live in
-// any of: ~/.local/bin, daemon/.build/{debug,release}, $STENO_DAEMON_PATH, or
+// any of: ~/.local/bin, daemon/.build/{debug,release}, $PEAR_DAEMON_PATH, or
 // elsewhere via $PATH. Basename match is conservative enough to prevent
 // killing the wrong process while still recognising every legitimate install.
-const daemonExecutableBasename = "steno-daemon"
+const daemonExecutableBasename = "pear-daemon"
 
 // processIdentifier returns the executable path for a given PID, or "" if the
 // PID can't be resolved (i.e. the process no longer exists). Returns a
@@ -43,12 +43,12 @@ type processIdentifier func(ctx context.Context, pid int) (string, error)
 // Manager handles daemon lifecycle: finding the binary, checking if it's
 // running, starting it, and waiting for the socket to become available.
 type Manager struct {
-	// BasePath is the Steno application support directory.
-	// Defaults to ~/Library/Application Support/Steno.
+	// BasePath is the Pear application support directory.
+	// Defaults to ~/Library/Application Support/Pear.
 	BasePath string
 
 	// processIdentifier resolves a PID's executable path so ghost recovery
-	// can verify the PID actually belongs to a steno-daemon before sending
+	// can verify the PID actually belongs to a pear-daemon before sending
 	// SIGTERM. nil means "use defaultProcessIdentifier" — this is what
 	// production code gets via NewManager and what tests get when they
 	// don't override it.
@@ -67,9 +67,9 @@ type Manager struct {
 // non-zero exit.
 type launchctlRunner func(ctx context.Context, args ...string) error
 
-// launchdLabel is the LaunchAgent label `steno-daemon install` registers
+// launchdLabel is the LaunchAgent label `pear-daemon install` registers
 // (LaunchdPlist.label on the Swift side).
-const launchdLabel = "com.steno.daemon"
+const launchdLabel = "com.pear.daemon"
 
 func defaultLaunchctl(ctx context.Context, args ...string) error {
 	return exec.CommandContext(ctx, "/bin/launchctl", args...).Run()
@@ -112,7 +112,7 @@ func (m *Manager) restartViaLaunchd(ctx context.Context) (handled bool, err erro
 func NewManager() *Manager {
 	home, _ := os.UserHomeDir()
 	return &Manager{
-		BasePath:          filepath.Join(home, "Library", "Application Support", "Steno"),
+		BasePath:          filepath.Join(home, "Library", "Application Support", "Pear"),
 		processIdentifier: defaultProcessIdentifier,
 		launchctl:         defaultLaunchctl,
 	}
@@ -157,12 +157,12 @@ func defaultProcessIdentifier(ctx context.Context, pid int) (string, error) {
 
 // pidPath returns the path to the daemon PID file.
 func (m *Manager) pidPath() string {
-	return filepath.Join(m.BasePath, "steno.pid")
+	return filepath.Join(m.BasePath, "pear.pid")
 }
 
 // socketPath returns the path to the daemon Unix socket.
 func (m *Manager) socketPath() string {
-	return filepath.Join(m.BasePath, "steno.sock")
+	return filepath.Join(m.BasePath, "pear.sock")
 }
 
 // logPath returns the path to the daemon log file.
@@ -209,32 +209,32 @@ func (m *Manager) CleanStale() error {
 	return nil
 }
 
-// FindBinary locates the steno-daemon binary using a three-tier strategy:
-// 1. Same directory as the running steno binary
-// 2. $STENO_DAEMON_PATH environment variable
+// FindBinary locates the pear-daemon binary using a three-tier strategy:
+// 1. Same directory as the running pear binary
+// 2. $PEAR_DAEMON_PATH environment variable
 // 3. $PATH lookup
 func FindBinary() (string, error) {
 	// 1. Co-located with this binary
 	exe, err := os.Executable()
 	if err == nil {
-		colocated := filepath.Join(filepath.Dir(exe), "steno-daemon")
+		colocated := filepath.Join(filepath.Dir(exe), "pear-daemon")
 		if _, err := os.Stat(colocated); err == nil {
 			return colocated, nil
 		}
 	}
 
 	// 2. Environment variable override
-	if p := os.Getenv("STENO_DAEMON_PATH"); p != "" {
+	if p := os.Getenv("PEAR_DAEMON_PATH"); p != "" {
 		if _, err := os.Stat(p); err == nil {
 			return p, nil
 		}
-		return "", fmt.Errorf("STENO_DAEMON_PATH=%q: file not found", p)
+		return "", fmt.Errorf("PEAR_DAEMON_PATH=%q: file not found", p)
 	}
 
 	// 3. PATH lookup
-	path, err := exec.LookPath("steno-daemon")
+	path, err := exec.LookPath("pear-daemon")
 	if err != nil {
-		return "", fmt.Errorf("steno-daemon not found. Install with: make install")
+		return "", fmt.Errorf("pear-daemon not found. Install with: make install")
 	}
 	return path, nil
 }
@@ -375,7 +375,7 @@ func (m *Manager) EnsureRunning(ctx context.Context) error {
 
 // Restart restarts the daemon and waits for its socket. A daemon managed by
 // its LaunchAgent is restarted through launchd (see restartViaLaunchd).
-// Otherwise Restart terminates a running steno-daemon if one is identified,
+// Otherwise Restart terminates a running pear-daemon if one is identified,
 // clears stale runtime files, and starts the configured daemon binary.
 func (m *Manager) Restart(ctx context.Context) error {
 	if handled, err := m.restartViaLaunchd(ctx); handled {
@@ -431,7 +431,7 @@ func (m *Manager) Restart(ctx context.Context) error {
 // is unreachable. If the PID file is older than ghostDetectionGracePeriod,
 // the process at that PID is examined more closely:
 //
-//   - If its executable basename is "steno-daemon", it is treated as a real
+//   - If its executable basename is "pear-daemon", it is treated as a real
 //     ghost: SIGTERM, then SIGKILL after ghostTerminationDeadline, then the
 //     stale PID/socket files are cleaned.
 //   - If the executable is something else (e.g. macOS recycled the PID for
@@ -465,7 +465,7 @@ func (m *Manager) recoverGhostIfNeeded(pid int) (bool, error) {
 		return false, nil
 	}
 
-	// Verify the PID actually belongs to a steno-daemon before we send any
+	// Verify the PID actually belongs to a pear-daemon before we send any
 	// signals. PID reuse is the regression we're guarding against here.
 	idCtx, cancel := context.WithTimeout(context.Background(), processIdentifyTimeout)
 	defer cancel()
@@ -504,7 +504,7 @@ func (m *Manager) recoverGhostIfNeeded(pid int) (bool, error) {
 		return true, nil
 	}
 
-	// Confirmed steno-daemon — proceed with the kill path.
+	// Confirmed pear-daemon — proceed with the kill path.
 	// Stderr — the TUI redirects stdout for the bubbletea render.
 	fmt.Fprintf(os.Stderr,
 		"ghost daemon detected (PID %d, exe %s, socket unreachable, PID file age %s) — killing and respawning\n",

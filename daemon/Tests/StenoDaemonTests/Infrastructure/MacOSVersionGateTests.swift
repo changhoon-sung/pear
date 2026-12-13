@@ -72,12 +72,12 @@ struct MacOSVersionGateTests {
 
     @Test func rejectionMessageMatchesContract() {
         // The exact stderr-bound message format is part of U3's contract:
-        //   "steno-daemon: requires macOS 26.0 or later (current: <version>)"
+        //   "pear-daemon: requires macOS 26.0 or later (current: <version>)"
         let result = MacOSVersionGate.check(
             currentVersion: OperatingSystemVersion(majorVersion: 25, minorVersion: 4, patchVersion: 1)
         )
 
-        #expect(result.message == "steno-daemon: requires macOS 26.0 or later (current: 25.4.1)")
+        #expect(result.message == "pear-daemon: requires macOS 26.0 or later (current: 25.4.1)")
     }
 
     // MARK: - CheckResult equality

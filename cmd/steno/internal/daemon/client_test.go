@@ -79,7 +79,7 @@ func TestClientSendCommand(t *testing.T) {
 }
 
 func TestClientConnectFailure(t *testing.T) {
-	_, err := Connect("/nonexistent/path/steno.sock")
+	_, err := Connect("/nonexistent/path/pear.sock")
 	if err == nil {
 		t.Error("expected error connecting to nonexistent socket")
 	}

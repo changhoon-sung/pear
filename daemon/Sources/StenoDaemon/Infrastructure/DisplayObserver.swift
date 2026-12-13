@@ -299,7 +299,7 @@ public final class DisplayObserver: @unchecked Sendable {
         self.debounceWindow = debounceWindow
         self.displayPresenceProvider = displayPresenceProvider
         self.debounceQueue = DispatchQueue(
-            label: "com.steno.display-observer.debounce",
+            label: "com.pear.display-observer.debounce",
             qos: .userInitiated
         )
     }

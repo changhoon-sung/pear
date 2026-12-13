@@ -11,7 +11,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// Store provides read-only access to the steno SQLite database.
+// Store provides read-only access to the Pear SQLite database.
 type Store struct {
 	db *sql.DB
 }
@@ -24,7 +24,7 @@ func NewStore(db *sql.DB) *Store {
 // DefaultDBPath returns the default database path.
 func DefaultDBPath() string {
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, "Library", "Application Support", "Steno", "steno.sqlite")
+	return filepath.Join(home, "Library", "Application Support", "Pear", "pear.sqlite")
 }
 
 // Open opens the database in read-only mode with WAL.

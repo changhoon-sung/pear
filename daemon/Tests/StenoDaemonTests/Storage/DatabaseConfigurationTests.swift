@@ -111,8 +111,8 @@ struct DatabaseConfigurationTests {
         let url = DatabaseConfiguration.defaultURL
 
         #expect(url.pathComponents.contains("Application Support"))
-        #expect(url.pathComponents.contains("Steno"))
-        #expect(url.lastPathComponent == "steno.sqlite")
+        #expect(url.pathComponents.contains("Pear"))
+        #expect(url.lastPathComponent == "pear.sqlite")
     }
 
     @Test func cascadeDeleteSegments() throws {

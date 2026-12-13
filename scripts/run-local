@@ -3,10 +3,10 @@ set -euo pipefail
 
 usage() {
   cat <<'USAGE'
-Usage: scripts/run-local [--no-kill] [--] [steno args...]
+Usage: scripts/run-local [--no-kill] [--] [pear args...]
 
-Builds the local debug daemon and Go TUI, stops any existing steno-daemon,
-then runs the local steno binary with STENO_DAEMON_PATH pointing at the freshly
+Builds the local debug daemon and Go TUI, stops any existing pear-daemon,
+then runs the local pear binary with PEAR_DAEMON_PATH pointing at the freshly
 built daemon.
 
 Examples:
@@ -15,7 +15,7 @@ Examples:
   scripts/run-local -- --mcp
 
 Options:
-  --no-kill   Do not stop existing steno-daemon processes first.
+  --no-kill   Do not stop existing pear-daemon processes first.
   -h, --help  Show this help.
 USAGE
 }
@@ -29,7 +29,7 @@ repo_root_from() {
   git -C "$1" rev-parse --show-toplevel 2>/dev/null || true
 }
 
-is_steno_root() {
+is_pear_root() {
   [ -f "$1/Makefile" ] &&
     [ -f "$1/daemon/Package.swift" ] &&
     [ -f "$1/cmd/steno/go.mod" ]
@@ -56,7 +56,7 @@ wait_for_exit() {
 }
 
 stop_launchd_daemon() {
-  local label="com.steno.daemon"
+  local label="com.pear.daemon"
   local plist="$HOME/Library/LaunchAgents/$label.plist"
 
   if [ -f "$plist" ]; then
@@ -68,27 +68,27 @@ stop_launchd_daemon() {
 stop_running_daemons() {
   local pids
 
-  pids="$(pgrep -x steno-daemon 2>/dev/null || true)"
+  pids="$(pgrep -x pear-daemon 2>/dev/null || true)"
   [ -z "$pids" ] && return 0
 
-  printf 'Stopping existing steno-daemon process(es): %s\n' "$pids"
+  printf 'Stopping existing pear-daemon process(es): %s\n' "$pids"
   kill $pids 2>/dev/null || true
 
   if ! wait_for_exit $pids; then
-    printf 'Escalating stubborn steno-daemon process(es)...\n'
+    printf 'Escalating stubborn pear-daemon process(es)...\n'
     kill -KILL $pids 2>/dev/null || true
     wait_for_exit $pids || true
   fi
 }
 
 clean_stale_runtime_files() {
-  local base="$HOME/Library/Application Support/Steno"
+  local base="$HOME/Library/Application Support/Pear"
 
-  rm -f "$base/steno.pid" "$base/steno.sock"
+  rm -f "$base/pear.pid" "$base/pear.sock"
 }
 
 kill_daemons=1
-steno_args=()
+pear_args=()
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -102,11 +102,11 @@ while [ "$#" -gt 0 ]; do
       ;;
     --)
       shift
-      steno_args+=("$@")
+      pear_args+=("$@")
       break
       ;;
     *)
-      steno_args+=("$1")
+      pear_args+=("$1")
       shift
       ;;
   esac
@@ -115,21 +115,21 @@ done
 script_dir="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 root="$(repo_root_from "$PWD")"
 
-if [ -z "$root" ] || ! is_steno_root "$root"; then
+if [ -z "$root" ] || ! is_pear_root "$root"; then
   root="$(repo_root_from "$script_dir")"
 fi
 
-[ -n "$root" ] && is_steno_root "$root" || die "could not find a Steno repo root from $PWD"
+[ -n "$root" ] && is_pear_root "$root" || die "could not find a Steno repo root from $PWD"
 
-daemon_bin="$root/daemon/.build/debug/steno-daemon"
-steno_bin="$root/cmd/steno/steno"
+daemon_bin="$root/daemon/.build/debug/pear-daemon"
+pear_bin="$root/cmd/steno/pear"
 
 printf 'Using Steno repo: %s\n' "$root"
 printf 'Building local debug daemon and Go TUI...\n'
 make -C "$root" sign-daemon-debug build-steno
 
 [ -x "$daemon_bin" ] || die "daemon binary was not built at $daemon_bin"
-[ -x "$steno_bin" ] || die "steno binary was not built at $steno_bin"
+[ -x "$pear_bin" ] || die "pear binary was not built at $pear_bin"
 
 if [ "$kill_daemons" -eq 1 ]; then
   stop_launchd_daemon
@@ -139,9 +139,9 @@ else
   printf 'Skipping daemon termination because --no-kill was provided.\n'
 fi
 
-printf 'Running local steno with daemon: %s\n' "$daemon_bin"
-if [ "${#steno_args[@]}" -eq 0 ]; then
-  exec env STENO_DAEMON_PATH="$daemon_bin" "$steno_bin"
+printf 'Running local pear with daemon: %s\n' "$daemon_bin"
+if [ "${#pear_args[@]}" -eq 0 ]; then
+  exec env PEAR_DAEMON_PATH="$daemon_bin" "$pear_bin"
 else
-  exec env STENO_DAEMON_PATH="$daemon_bin" "$steno_bin" "${steno_args[@]}"
+  exec env PEAR_DAEMON_PATH="$daemon_bin" "$pear_bin" "${pear_args[@]}"
 fi

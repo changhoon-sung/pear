@@ -142,7 +142,7 @@ func (m Model) archiveCommand(action string, args ...string) (tea.Model, tea.Cmd
 			return archiveResult{job: job, err: err}
 		}
 		argv := append([]string{"archive", action}, args...)
-		if path := os.Getenv("STENO_DB"); path != "" {
+		if path := os.Getenv("PEAR_DB"); path != "" {
 			argv = append(argv, "--db-path", path)
 		}
 		out, err := exec.CommandContext(ctx, binary, argv...).CombinedOutput()

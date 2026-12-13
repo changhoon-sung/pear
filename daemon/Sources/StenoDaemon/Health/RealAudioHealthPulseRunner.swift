@@ -52,7 +52,7 @@ public struct RealAudioHealthPulseRunner: HealthPulseRunning {
         }
 
         let token = nonce()
-        let phrase = "Steno health pulse token \(token)"
+        let phrase = "Pear health pulse token \(token)"
         let started = now()
         let sources = await requiredSources()
         let required = sources.isEmpty ? Set<AudioSourceType>([.microphone]) : sources
@@ -155,7 +155,7 @@ public struct RealAudioHealthPulseRunner: HealthPulseRunning {
                     box.resumeOnce(continuation, with: .success(()))
                 } else {
                     box.resumeOnce(continuation, with: .failure(NSError(
-                        domain: "StenoHealthPulse",
+                        domain: "PearHealthPulse",
                         code: Int(process.terminationStatus),
                         userInfo: [NSLocalizedDescriptionKey: "say exited with status \(process.terminationStatus)"]
                     )))

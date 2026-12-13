@@ -84,7 +84,7 @@ public final class SystemAudioSource: NSObject, AudioSource, SCStreamDelegate, @
 
     private var continuation: AsyncStream<AVAudioPCMBuffer>.Continuation?
 
-    private let queue = DispatchQueue(label: "com.steno.system-audio", qos: .userInteractive)
+    private let queue = DispatchQueue(label: "com.pear.system-audio", qos: .userInteractive)
 
     /// Recovery-orchestration delegate (the engine). Weak — the engine
     /// owns the source through a strong reference, so a weak link back

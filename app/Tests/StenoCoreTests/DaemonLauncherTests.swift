@@ -6,22 +6,22 @@ struct DaemonLauncherTests {
 
     @Test func prefersColocatedBinary() {
         let path = DaemonLauncher.resolveDaemonPath(
-            env: ["STENO_DAEMON_PATH": "/override/steno-daemon", "PATH": "/usr/bin"],
+            env: ["PEAR_DAEMON_PATH": "/override/pear-daemon", "PATH": "/usr/bin"],
             home: "/Users/x",
-            colocatedDir: "/Applications/Steno.app/Contents/MacOS",
-            fileExists: { $0 == "/Applications/Steno.app/Contents/MacOS/steno-daemon" }
+            colocatedDir: "/Applications/Pear.app/Contents/MacOS",
+            fileExists: { $0 == "/Applications/Pear.app/Contents/MacOS/pear-daemon" }
         )
-        #expect(path == "/Applications/Steno.app/Contents/MacOS/steno-daemon")
+        #expect(path == "/Applications/Pear.app/Contents/MacOS/pear-daemon")
     }
 
     @Test func fallsBackToEnvOverride() {
         let path = DaemonLauncher.resolveDaemonPath(
-            env: ["STENO_DAEMON_PATH": "/override/steno-daemon", "PATH": "/usr/bin"],
+            env: ["PEAR_DAEMON_PATH": "/override/pear-daemon", "PATH": "/usr/bin"],
             home: "/Users/x",
             colocatedDir: "/nope",
-            fileExists: { $0 == "/override/steno-daemon" }
+            fileExists: { $0 == "/override/pear-daemon" }
         )
-        #expect(path == "/override/steno-daemon")
+        #expect(path == "/override/pear-daemon")
     }
 
     @Test func fallsBackToLocalBin() {
@@ -29,9 +29,9 @@ struct DaemonLauncherTests {
             env: ["PATH": "/usr/bin"],
             home: "/Users/x",
             colocatedDir: nil,
-            fileExists: { $0 == "/Users/x/.local/bin/steno-daemon" }
+            fileExists: { $0 == "/Users/x/.local/bin/pear-daemon" }
         )
-        #expect(path == "/Users/x/.local/bin/steno-daemon")
+        #expect(path == "/Users/x/.local/bin/pear-daemon")
     }
 
     @Test func searchesPathEntries() {
@@ -39,9 +39,9 @@ struct DaemonLauncherTests {
             env: ["PATH": "/a:/b:/c"],
             home: "/Users/x",
             colocatedDir: nil,
-            fileExists: { $0 == "/b/steno-daemon" }
+            fileExists: { $0 == "/b/pear-daemon" }
         )
-        #expect(path == "/b/steno-daemon")
+        #expect(path == "/b/pear-daemon")
     }
 
     @Test func returnsNilWhenNothingFound() {

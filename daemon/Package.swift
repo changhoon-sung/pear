@@ -9,7 +9,7 @@ let package = Package(
         .macOS(.v26)
     ],
     products: [
-        .executable(name: "steno-daemon", targets: ["StenoDaemon"])
+        .executable(name: "pear-daemon", targets: ["StenoDaemon"])
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.3.0"),

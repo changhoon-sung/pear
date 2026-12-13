@@ -14,7 +14,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
 
-      # GitHub macOS-15 runners ship Swift 6.0 by default. Steno's
+      # GitHub macOS-15 runners ship Swift 6.0 by default. Pear's
       # `daemon/Package.swift` declares swift-tools-version: 6.2 and
       # the daemon imports `SpeechAnalyzer` from the macOS 26 SDK, so
       # the runner will refuse to build until macOS 26 + Xcode 26
@@ -42,7 +42,7 @@ jobs:
       - name: Check VERSION matches the tag
         run: make check-release-tag TAG="${GITHUB_REF_NAME}"
 
-      - name: Build daemon + steno (release)
+      - name: Build daemon + pear (release)
         run: make build
 
       - name: Ad-hoc sign daemon
@@ -53,27 +53,27 @@ jobs:
         run: |
           set -euo pipefail
           TAG="${GITHUB_REF_NAME}"
-          STAGE="dist/steno-${TAG}-macos-arm64"
+          STAGE="dist/pear-${TAG}-macos-arm64"
           mkdir -p "${STAGE}/bin"
           # Both binaries land side-by-side under `bin/`. The Homebrew
           # formula's `bin.install` step picks them up the same way.
-          cp daemon/.build/release/steno-daemon "${STAGE}/bin/steno-daemon"
-          cp cmd/steno/steno "${STAGE}/bin/steno"
+          cp daemon/.build/release/pear-daemon "${STAGE}/bin/pear-daemon"
+          cp cmd/steno/pear "${STAGE}/bin/pear"
           # Include README + LICENSE so users untarring outside brew
           # have the basics on hand.
           cp README.md "${STAGE}/"
           if [ -f LICENSE ]; then cp LICENSE "${STAGE}/"; fi
           cd dist
-          tar -czf "steno-${TAG}-macos-arm64.tar.gz" "steno-${TAG}-macos-arm64"
-          shasum -a 256 "steno-${TAG}-macos-arm64.tar.gz" \
-            | tee "steno-${TAG}-macos-arm64.tar.gz.sha256"
-          echo "tarball=dist/steno-${TAG}-macos-arm64.tar.gz" >> "${GITHUB_OUTPUT}"
-          echo "sha256_file=dist/steno-${TAG}-macos-arm64.tar.gz.sha256" >> "${GITHUB_OUTPUT}"
+          tar -czf "pear-${TAG}-macos-arm64.tar.gz" "pear-${TAG}-macos-arm64"
+          shasum -a 256 "pear-${TAG}-macos-arm64.tar.gz" \
+            | tee "pear-${TAG}-macos-arm64.tar.gz.sha256"
+          echo "tarball=dist/pear-${TAG}-macos-arm64.tar.gz" >> "${GITHUB_OUTPUT}"
+          echo "sha256_file=dist/pear-${TAG}-macos-arm64.tar.gz.sha256" >> "${GITHUB_OUTPUT}"
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v7
         with:
-          name: steno-${{ github.ref_name }}-macos-arm64
+          name: pear-${{ github.ref_name }}-macos-arm64
           path: |
             ${{ steps.package.outputs.tarball }}
             ${{ steps.package.outputs.sha256_file }}

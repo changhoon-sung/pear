@@ -1,5 +1,5 @@
 // swift-tools-version: 6.2
-// Steno macOS app — a native SwiftUI front-end to the steno-daemon.
+// Steno macOS app — a native SwiftUI front-end to the pear-daemon.
 //
 // Zero external dependencies: SwiftUI, Network, and SQLite3 all ship in the
 // macOS SDK. The app is a thin client of the daemon (same Unix socket + the

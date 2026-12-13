@@ -45,7 +45,7 @@ public enum MacOSVersionGate {
         }
 
         let formatted = format(currentVersion)
-        let message = "steno-daemon: requires macOS 26.0 or later (current: \(formatted))"
+        let message = "pear-daemon: requires macOS 26.0 or later (current: \(formatted))"
         return CheckResult(isSupported: false, message: message)
     }
 

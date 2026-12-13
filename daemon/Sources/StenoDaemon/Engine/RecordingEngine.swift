@@ -108,7 +108,7 @@ public actor RecordingEngine {
     /// `.recording` status. Acquired on first transition into
     /// `.recording`, released on every transition OUT of `.recording`,
     /// re-acquired on transitions back into `.recording`. Surfaces in
-    /// `pmset -g assertions` as `"Steno: capturing audio"`.
+    /// `pmset -g assertions` as `"Pear: capturing audio"`.
     private let powerAssertion: any PowerAssertionManaging
 
     /// Resolves the current default-input device UID for the heal rule.

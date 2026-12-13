@@ -19,14 +19,14 @@ struct StatusCommand: ParsableCommand {
         let (running, pid) = pidFile.isRunning()
 
         if !running {
-            print("steno-daemon: not running")
+            print("pear-daemon: not running")
             if !FileManager.default.fileExists(atPath: sockPath) {
                 return
             }
         }
 
         if let pid {
-            print("steno-daemon: running (PID \(pid))")
+            print("pear-daemon: running (PID \(pid))")
         }
 
         // Try to connect and get status

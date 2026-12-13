@@ -13,7 +13,7 @@ import (
 	"github.com/jwulff/steno/internal/app"
 	"github.com/jwulff/steno/internal/daemon"
 	"github.com/jwulff/steno/internal/db"
-	stenoMCP "github.com/jwulff/steno/internal/mcp"
+	pearMCP "github.com/jwulff/steno/internal/mcp"
 	"github.com/jwulff/steno/internal/version"
 )
 
@@ -24,7 +24,7 @@ func main() {
 	flag.Parse()
 
 	if *showVersion {
-		fmt.Println("steno " + version.Current)
+		fmt.Println("pear " + version.Current)
 		return
 	}
 
@@ -43,20 +43,20 @@ func runHealthPulse() {
 	defer cancel()
 
 	if err := mgr.EnsureRunning(ctx); err != nil {
-		fmt.Fprintf(os.Stderr, "steno: %v\n", err)
+		fmt.Fprintf(os.Stderr, "pear: %v\n", err)
 		os.Exit(1)
 	}
 
 	client, err := daemon.Connect(daemon.SocketPath())
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "steno: %v\n", err)
+		fmt.Fprintf(os.Stderr, "pear: %v\n", err)
 		os.Exit(1)
 	}
 	defer client.Close()
 
 	resp, err := client.SendCommand(daemon.HealthPulseCmd())
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "steno: %v\n", err)
+		fmt.Fprintf(os.Stderr, "pear: %v\n", err)
 		os.Exit(1)
 	}
 
@@ -83,7 +83,7 @@ func runHealthPulse() {
 		fmt.Printf("observed: %s\n", resp.HealthPulseObserved)
 	}
 	if resp.Error != "" {
-		fmt.Fprintf(os.Stderr, "steno: %s\n", resp.Error)
+		fmt.Fprintf(os.Stderr, "pear: %s\n", resp.Error)
 	}
 	if resp.HealthPulseOK == nil || !*resp.HealthPulseOK {
 		os.Exit(1)
@@ -104,27 +104,27 @@ func runTUI() {
 
 func runMCP() {
 	dbPath := db.DefaultDBPath()
-	if p := os.Getenv("STENO_DB"); p != "" {
+	if p := os.Getenv("PEAR_DB"); p != "" {
 		dbPath = p
 	}
 
 	if _, err := os.Stat(dbPath); os.IsNotExist(err) {
-		fmt.Fprintf(os.Stderr, "steno: No steno database found at %s\nRun steno to start recording first.\n", dbPath)
+		fmt.Fprintf(os.Stderr, "pear: No Pear database found at %s\nRun pear to start recording first.\n", dbPath)
 		os.Exit(1)
 	}
 
 	store, err := db.Open(dbPath)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "steno: %v\n", err)
+		fmt.Fprintf(os.Stderr, "pear: %v\n", err)
 		os.Exit(1)
 	}
 	defer store.Close()
 
 	s := server.NewMCPServer(
-		"steno-mcp",
+		"pear-mcp",
 		version.Current,
 		server.WithToolCapabilities(false),
-		server.WithInstructions("Steno MCP server provides read-only access to the Steno speech-to-text database. "+
+		server.WithInstructions("Pear MCP server provides read-only access to the Pear speech-to-text database. "+
 			"For live speech use follow_transcript. Omit after_cursor for the first call to attach now. "+
 			"Save next_cursor and pass it back as after_cursor across pauses and session changes. Use wait_ms=10000 while caught up. "+
 			"For a single past session use read_transcript with that session_id and after_sequence. "+
@@ -132,10 +132,10 @@ func runMCP() {
 			"list_sessions, get_session and search provide optional exploration."),
 	)
 
-	stenoMCP.RegisterTools(s, store)
+	pearMCP.RegisterTools(s, store)
 
 	if err := server.ServeStdio(s); err != nil {
-		fmt.Fprintf(os.Stderr, "steno: %v\n", err)
+		fmt.Fprintf(os.Stderr, "pear: %v\n", err)
 		os.Exit(1)
 	}
 }

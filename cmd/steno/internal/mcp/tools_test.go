@@ -22,7 +22,7 @@ func testServer(t *testing.T) *server.MCPServer {
 	t.Cleanup(func() { rawDB.Close() })
 
 	store := db.NewStore(rawDB)
-	s := server.NewMCPServer("steno-mcp-test", "0.0.1", server.WithToolCapabilities(false))
+	s := server.NewMCPServer("pear-mcp-test", "0.0.1", server.WithToolCapabilities(false))
 	RegisterTools(s, store)
 	return s
 }
@@ -330,7 +330,7 @@ func testServerWithLaggingSession(t *testing.T) *server.MCPServer {
 	}
 
 	store := db.NewStore(rawDB)
-	s := server.NewMCPServer("steno-mcp-test", "0.0.1", server.WithToolCapabilities(false))
+	s := server.NewMCPServer("pear-mcp-test", "0.0.1", server.WithToolCapabilities(false))
 	RegisterTools(s, store)
 	return s
 }

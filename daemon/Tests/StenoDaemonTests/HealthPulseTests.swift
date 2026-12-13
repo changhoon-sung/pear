@@ -8,8 +8,8 @@ struct HealthPulseTests {
         let runner = ScriptedHealthPulseRunner(results: [
             HealthPulseRunResult(
                 state: .passed,
-                expectedText: "Steno health pulse token amber bravo cedar delta",
-                observedText: "steno health pulse token amber bravo cedar delta",
+                expectedText: "Pear health pulse token amber bravo cedar delta",
+                observedText: "pear health pulse token amber bravo cedar delta",
                 similarity: 1,
                 threshold: 0.82,
                 message: "passed"
@@ -37,7 +37,7 @@ struct HealthPulseTests {
         let runner = ScriptedHealthPulseRunner(results: [
             HealthPulseRunResult(
                 state: .failed,
-                expectedText: "Steno health pulse token amber bravo cedar delta",
+                expectedText: "Pear health pulse token amber bravo cedar delta",
                 observedText: "unrelated words",
                 similarity: 0.1,
                 threshold: 0.82,
@@ -45,8 +45,8 @@ struct HealthPulseTests {
             ),
             HealthPulseRunResult(
                 state: .passed,
-                expectedText: "Steno health pulse token amber bravo cedar delta",
-                observedText: "steno health pulse token amber bravo cedar delta",
+                expectedText: "Pear health pulse token amber bravo cedar delta",
+                observedText: "pear health pulse token amber bravo cedar delta",
                 similarity: 1,
                 threshold: 0.82,
                 message: "recovered"
@@ -92,7 +92,7 @@ struct HealthPulseTests {
 
     @Test func realAudioFuzzySimilarityAllowsLossyAsr() {
         let score = RealAudioHealthPulseRunner.similarity(
-            expected: "Steno health pulse token amber bravo cedar delta",
+            expected: "Pear health pulse token amber bravo cedar delta",
             observed: "stino health polls token amber bravo cedar deltas"
         )
 
@@ -104,7 +104,7 @@ struct HealthPulseTests {
         // other speech around the token must not drag a clear hit below
         // threshold.
         let score = RealAudioHealthPulseRunner.similarity(
-            expected: "Steno health pulse token amber bravo cedar delta",
+            expected: "Pear health pulse token amber bravo cedar delta",
             observed: "so anyway the budget review moved to Thursday stino health polls token amber bravo cedar deltas and then we can grab lunch after"
         )
 
@@ -113,7 +113,7 @@ struct HealthPulseTests {
 
     @Test func realAudioSimilarityRejectsUnrelatedSpeech() {
         let score = RealAudioHealthPulseRunner.similarity(
-            expected: "Steno health pulse token amber bravo cedar delta",
+            expected: "Pear health pulse token amber bravo cedar delta",
             observed: "so anyway the budget review moved to Thursday and then we can grab lunch after the standup if everyone is free"
         )
 
@@ -144,7 +144,7 @@ struct HealthPulseTests {
         let repo = MockTranscriptRepository()
         let permissions = MockPermissionService()
         let clock = HealthPulseTestClock()
-        let phrase = "Steno health pulse token amber bravo cedar delta"
+        let phrase = "Pear health pulse token amber bravo cedar delta"
         let sessionId = UUID()
         try await repo.saveSegment(StoredSegment(
             sessionId: sessionId,

@@ -12,8 +12,8 @@ DAEMON_RELEASE = $(DAEMON_DIR)/.build/release
 DAEMON_DEBUG   = $(DAEMON_DIR)/.build/debug
 
 # Binaries
-DAEMON_BIN = steno-daemon
-STENO_BIN  = steno
+DAEMON_BIN = pear-daemon
+STENO_BIN  = pear
 
 # Signing — ad-hoc is correct for local CLI use. Apple Development
 # certificates trigger provisioning profile validation which fails
@@ -108,11 +108,11 @@ test-daemon:
 
 test-steno:
 	# `-p 1` serializes packages. `internal/app` and `internal/daemon` both
-	# drive the single shared steno-daemon over its socket, so running them
+	# drive the single shared pear-daemon over its socket, so running them
 	# concurrently means one package's recording state decides whether the
 	# other's tests pass (#87).
 	#
-	# STENO_LIVE_TESTS is deliberately NOT set here. The mutating
+	# PEAR_LIVE_TESTS is deliberately NOT set here. The mutating
 	# live-daemon tests stop and start the real daemon, and on a developer
 	# Mac that is the daemon recording the developer (#110). `make test` is
 	# the pre-push gate and has to be safe to run at any moment; use
@@ -124,7 +124,7 @@ test-steno:
 # session they interrupt is closed for good — a `stop` ends a session and
 # nothing can reopen it. Skips itself if the daemon is paused.
 test-live:
-	cd $(STENO_DIR) && STENO_LIVE_TESTS=1 go test -p 1 -count=1 ./...
+	cd $(STENO_DIR) && PEAR_LIVE_TESTS=1 go test -p 1 -count=1 ./...
 
 # --- Clean ---
 
@@ -141,8 +141,6 @@ install: sign-daemon build-steno
 	@if [ -d "$(DAEMON_RELEASE)/FluidAudio_FluidAudio.bundle" ]; then \
 		ditto "$(DAEMON_RELEASE)/FluidAudio_FluidAudio.bundle" "$(PREFIX)/FluidAudio_FluidAudio.bundle"; \
 	fi
-	@# Remove old binaries from previous three-binary layout
-	@rm -f $(PREFIX)/steno-tui $(PREFIX)/steno-mcp 2>/dev/null || true
 	@echo ""
 	@echo "Installed to $(PREFIX):"
 	@echo "  $(PREFIX)/$(DAEMON_BIN)"
@@ -155,7 +153,7 @@ install: sign-daemon build-steno
 APP_DIR        = app
 APP_RELEASE    = $(APP_DIR)/.build/release
 APP_BIN        = StenoApp
-APP_BUNDLE     = $(APP_DIR)/.build/Steno.app
+APP_BUNDLE     = $(APP_DIR)/.build/Pear.app
 APP_INFO_PLIST = $(APP_DIR)/Resources/Info.plist
 
 build-app:

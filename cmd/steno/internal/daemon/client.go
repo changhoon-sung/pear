@@ -13,10 +13,10 @@ import (
 // SocketPath returns the default daemon socket path.
 func SocketPath() string {
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, "Library", "Application Support", "Steno", "steno.sock")
+	return filepath.Join(home, "Library", "Application Support", "Pear", "pear.sock")
 }
 
-// Client communicates with steno-daemon over a Unix socket.
+// Client communicates with pear-daemon over a Unix socket.
 type Client struct {
 	conn    net.Conn
 	scanner *bufio.Scanner

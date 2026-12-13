@@ -1,7 +1,7 @@
 import SwiftUI
 import StenoCore
 
-/// Steno — a native macOS front-end to the steno-daemon.
+/// Pear — a native macOS front-end to the pear-daemon.
 ///
 /// A menu-bar resident with a main window. The app owns no capture logic: it
 /// connects to the running daemon, streams its events, and renders them. The
@@ -11,7 +11,7 @@ struct StenoApp: App {
     @State private var model = AppModel()
 
     var body: some Scene {
-        Window("Steno", id: "main") {
+        Window("Pear", id: "main") {
             RootView()
                 .environment(model)
                 .frame(minWidth: 640, minHeight: 420)

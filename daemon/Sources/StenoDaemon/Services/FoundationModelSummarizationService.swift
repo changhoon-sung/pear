@@ -8,7 +8,7 @@ private func logModel(_ message: String) {
     let logMessage = "[\(timestamp)] [Model] \(message)\n"
 
     let logFile = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent(".steno.log")
+        .appendingPathComponent(".pear.log")
 
     if let data = logMessage.data(using: .utf8) {
         if FileManager.default.fileExists(atPath: logFile.path) {

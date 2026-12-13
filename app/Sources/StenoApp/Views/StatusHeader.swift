@@ -13,7 +13,7 @@ struct StatusHeader: View {
                     Image(systemName: "waveform")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(Theme.accent)
-                    Text("Steno")
+                    Text("Pear")
                         .font(Theme.appTitle)
                 }
 

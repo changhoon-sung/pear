@@ -278,8 +278,8 @@ struct CommandDispatcherTests {
         let (_, engine, broadcaster) = makeDispatcher()
         let runner = DispatcherScriptedHealthPulseRunner(result: HealthPulseRunResult(
             state: .passed,
-            expectedText: "Steno health pulse token amber bravo cedar delta",
-            observedText: "steno health pulse token amber bravo cedar delta",
+            expectedText: "Pear health pulse token amber bravo cedar delta",
+            observedText: "pear health pulse token amber bravo cedar delta",
             similarity: 1,
             threshold: 0.82,
             message: "passed"
@@ -304,7 +304,7 @@ struct CommandDispatcherTests {
         #expect(responses[0].healthPulseOk == true)
         #expect(responses[0].healthPulseTrigger == "manual")
         #expect(responses[0].healthPulseState == "passed")
-        #expect(responses[0].healthPulseObserved == "steno health pulse token amber bravo cedar delta")
+        #expect(responses[0].healthPulseObserved == "pear health pulse token amber bravo cedar delta")
         #expect(responses[0].healthPulseSimilarity == 1)
         #expect(responses[0].healthPulseThreshold == 0.82)
     }

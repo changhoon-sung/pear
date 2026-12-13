@@ -1,4 +1,4 @@
-// Package tools registers MCP tool handlers for querying the steno database.
+// Package tools registers MCP tool handlers for querying the Pear database.
 package mcp
 
 import (
@@ -11,7 +11,7 @@ import (
 	"github.com/mark3labs/mcp-go/server"
 )
 
-// RegisterTools adds all steno tools to the MCP server.
+// RegisterTools adds all Pear tools to the MCP server.
 func RegisterTools(s *server.MCPServer, store *db.Store) {
 	registerOverview(s, store)
 	registerSessions(s, store)

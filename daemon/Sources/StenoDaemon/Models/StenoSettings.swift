@@ -178,7 +178,7 @@ public struct StenoSettings: Codable, Sendable {
 
     /// #76 automatic real-audio health pulses. Disabled by default because a
     /// pulse intentionally speaks through the default output device; the
-    /// on-demand `steno --health-pulse` command works regardless.
+    /// on-demand `pear --health-pulse` command works regardless.
     public var healthPulseAutomaticEnabled: Bool
 
     /// #76 timeout for the real speaker→air→mic health pulse.

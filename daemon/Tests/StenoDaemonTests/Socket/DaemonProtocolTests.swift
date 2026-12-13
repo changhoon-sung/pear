@@ -83,8 +83,8 @@ struct DaemonProtocolTests {
             healthPulseOk: true,
             healthPulseTrigger: "manual",
             healthPulseState: "passed",
-            healthPulseExpected: "Steno health pulse token amber bravo cedar delta",
-            healthPulseObserved: "steno health pulse token amber bravo cedar delta",
+            healthPulseExpected: "Pear health pulse token amber bravo cedar delta",
+            healthPulseObserved: "pear health pulse token amber bravo cedar delta",
             healthPulseSimilarity: 1,
             healthPulseThreshold: 0.82
         )

@@ -230,10 +230,10 @@ public actor HealthPulseCoordinator {
         encoder.dateEncodingStrategy = .iso8601
         guard let data = try? encoder.encode(report),
               let json = String(data: data, encoding: .utf8) else {
-            logger("STENO_HEALTH_PULSE_LOG encode_failed ok=\(report.ok) trigger=\(report.trigger.rawValue)")
+            logger("PEAR_HEALTH_PULSE_LOG encode_failed ok=\(report.ok) trigger=\(report.trigger.rawValue)")
             return
         }
-        logger("STENO_HEALTH_PULSE_LOG \(json)")
+        logger("PEAR_HEALTH_PULSE_LOG \(json)")
     }
 }
 

@@ -4,19 +4,19 @@ import os
 /// Logging categories for the daemon.
 public enum DaemonLogger {
     /// General daemon lifecycle events.
-    public static let daemon = Logger(subsystem: "com.steno.daemon", category: "daemon")
+    public static let daemon = Logger(subsystem: "com.pear.daemon", category: "daemon")
 
     /// Recording engine events.
-    public static let engine = Logger(subsystem: "com.steno.daemon", category: "engine")
+    public static let engine = Logger(subsystem: "com.pear.daemon", category: "engine")
 
     /// Socket server events.
-    public static let socket = Logger(subsystem: "com.steno.daemon", category: "socket")
+    public static let socket = Logger(subsystem: "com.pear.daemon", category: "socket")
 
     /// Summarization events.
-    public static let summary = Logger(subsystem: "com.steno.daemon", category: "summary")
+    public static let summary = Logger(subsystem: "com.pear.daemon", category: "summary")
 
     /// Diarization scheduling / windowing events.
-    public static let diarization = Logger(subsystem: "com.steno.daemon", category: "diarization")
+    public static let diarization = Logger(subsystem: "com.pear.daemon", category: "diarization")
 }
 
 /// Console mirroring for lifecycle messages that must appear in the same
@@ -47,7 +47,7 @@ public enum DaemonConsole {
     /// Write one timestamped line to stdout, shaped like the third-party
     /// library lines it sits among so the sequence reads as one narrative.
     public static func log(_ level: Level, _ message: String) {
-        let line = "[\(formatter.string(from: Date()))] [\(level.rawValue)] [Steno] \(message)\n"
+        let line = "[\(formatter.string(from: Date()))] [\(level.rawValue)] [Pear] \(message)\n"
         FileHandle.standardOutput.write(Data(line.utf8))
     }
 }

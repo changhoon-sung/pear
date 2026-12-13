@@ -1,7 +1,7 @@
 import Foundation
 
-/// Locates and starts `steno-daemon`, mirroring the TUI's lifecycle manager:
-/// resolve the binary (co-located → `$STENO_DAEMON_PATH` → `~/.local/bin` →
+/// Locates and starts `pear-daemon`, mirroring the TUI's lifecycle manager:
+/// resolve the binary (co-located → `$PEAR_DAEMON_PATH` → `~/.local/bin` →
 /// `PATH`), spawn it detached, and wait for the socket to accept connections.
 public struct DaemonLauncher: Sendable {
     public enum LaunchError: Error, Sendable {
@@ -22,7 +22,7 @@ public struct DaemonLauncher: Sendable {
     /// path is an executable file, and `colocatedDir` is the directory holding
     /// the running app's executable (its embedded daemon, if any).
     ///
-    /// Priority: co-located → `$STENO_DAEMON_PATH` → `~/.local/bin/steno-daemon`
+    /// Priority: co-located → `$PEAR_DAEMON_PATH` → `~/.local/bin/pear-daemon`
     /// → each `PATH` entry.
     public static func resolveDaemonPath(
         env: [String: String],
@@ -30,14 +30,14 @@ public struct DaemonLauncher: Sendable {
         colocatedDir: String?,
         fileExists: (String) -> Bool
     ) -> String? {
-        let binary = "steno-daemon"
+        let binary = "pear-daemon"
 
         if let dir = colocatedDir {
             let candidate = (dir as NSString).appendingPathComponent(binary)
             if fileExists(candidate) { return candidate }
         }
 
-        if let override = env["STENO_DAEMON_PATH"], fileExists(override) {
+        if let override = env["PEAR_DAEMON_PATH"], fileExists(override) {
             return override
         }
 

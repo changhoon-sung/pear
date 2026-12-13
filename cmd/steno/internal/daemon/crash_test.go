@@ -19,7 +19,7 @@ import (
 // to event broadcasting or to SpeechAnalyzer itself.
 //
 // Mutating: stops and starts the daemon. livetest.Require gates it behind
-// STENO_LIVE_TESTS=1 and restores the state it found.
+// PEAR_LIVE_TESTS=1 and restores the state it found.
 func TestDaemonCrashDuringRecording(t *testing.T) {
 	client := livetest.Require(t)
 

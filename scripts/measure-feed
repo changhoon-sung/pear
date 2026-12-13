@@ -16,7 +16,7 @@ def watch(binary, database, seconds):
     db = sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)
     process = subprocess.Popen(
         [binary, "--mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
-        env={**os.environ, "STENO_DB": str(database)},
+        env={**os.environ, "PEAR_DB": str(database)},
     )
     samples = collections.defaultdict(list)
     missing = 0
@@ -39,7 +39,7 @@ def watch(binary, database, seconds):
 
     try:
         call("initialize", dict(protocolVersion="2025-03-26", capabilities={},
-             clientInfo=dict(name="steno-timing", version="1")), 1)
+             clientInfo=dict(name="pear-timing", version="1")), 1)
         call("notifications/initialized", {})
         cursor = None
         deadline = time.monotonic() + seconds
@@ -78,8 +78,8 @@ def watch(binary, database, seconds):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--binary", default="steno")
+    parser.add_argument("--binary", default="pear")
     parser.add_argument("--seconds", default=60, type=int)
     options = parser.parse_args()
-    default_path = pathlib.Path.home() / "Library/Application Support/Steno/steno.sqlite"
-    watch(options.binary, pathlib.Path(os.getenv("STENO_DB") or default_path), options.seconds)
+    default_path = pathlib.Path.home() / "Library/Application Support/Pear/pear.sqlite"
+    watch(options.binary, pathlib.Path(os.getenv("PEAR_DB") or default_path), options.seconds)

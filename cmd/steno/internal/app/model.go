@@ -96,7 +96,7 @@ const firstLaunchMarkerFile = ".independent_archive_seen"
 
 // firstLaunchBanner is the explicit consent disclosure shown on first
 // run when the marker file is absent. Adapted from the U9 plan section.
-const firstLaunchBanner = "Steno is now always-on. Recording started. Audio and text stay on this Mac until you delete them. Cloud recognition requires explicit selection. Press space to mark a session boundary, p to pause for 30 min, shift-p to pause indefinitely. Press any key to dismiss."
+const firstLaunchBanner = "Pear is now always-on. Recording started. Audio and text stay on this Mac until you delete them. Cloud recognition requires explicit selection. Press space to mark a session boundary, p to pause for 30 min, shift-p to pause indefinitely. Press any key to dismiss."
 
 // defaultPauseAutoResumeSeconds is what the TUI sends with `p` (the
 // short-press pause). 30 minutes — matches the daemon-side default in
@@ -154,7 +154,7 @@ type TopicDisplay struct {
 	Segments          []TopicSegment // loaded on expand
 }
 
-// Model is the root bubbletea model for the steno TUI.
+// Model is the root bubbletea model for the Pear TUI.
 type Model struct {
 	// Connection state
 	client    *daemon.Client // command connection
@@ -332,11 +332,11 @@ type Model struct {
 // New creates a new Model with default state.
 //
 // First-launch banner: stat the marker file (~/Library/Application
-// Support/Steno/.first_launch_seen). If it doesn't exist, the banner
+// Support/Pear/.first_launch_seen). If it doesn't exist, the banner
 // is shown above the segment timeline until the user dismisses it.
 func New() Model {
 	m := Model{
-		statusText:            "Connecting to steno-daemon...",
+		statusText:            "Connecting to pear-daemon...",
 		transcriptLive:        true,
 		focusedPanel:          FocusTranscript,
 		partials:              make(map[string]string),
@@ -362,10 +362,10 @@ func (m Model) Init() tea.Cmd {
 // Returns `false` only when stat succeeds and the marker is positively
 // present.
 //
-// `STENO_SUPPRESS_FIRST_LAUNCH_BANNER=1` short-circuits the check; tests
+// `PEAR_SUPPRESS_FIRST_LAUNCH_BANNER=1` short-circuits the check; tests
 // set this so they don't need to mock the user's home directory.
 func shouldShowFirstLaunchBanner() bool {
-	if os.Getenv("STENO_SUPPRESS_FIRST_LAUNCH_BANNER") == "1" {
+	if os.Getenv("PEAR_SUPPRESS_FIRST_LAUNCH_BANNER") == "1" {
 		return false
 	}
 	path := firstLaunchMarkerPath()
@@ -390,7 +390,7 @@ func firstLaunchMarkerPath() string {
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(home, "Library", "Application Support", "Steno", firstLaunchMarkerFile)
+	return filepath.Join(home, "Library", "Application Support", "Pear", firstLaunchMarkerFile)
 }
 
 // writeFirstLaunchMarker creates the marker file on banner dismissal.
@@ -699,7 +699,7 @@ func loadSummaryCmd(store *db.Store, sessionID string) tea.Cmd {
 func openStoreCmd() tea.Cmd {
 	return func() tea.Msg {
 		dbPath := db.DefaultDBPath()
-		if p := os.Getenv("STENO_DB"); p != "" {
+		if p := os.Getenv("PEAR_DB"); p != "" {
 			dbPath = p
 		}
 		store, err := db.Open(dbPath)
@@ -772,7 +772,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !msg.Response.OK || msg.Response.LowLatencyTranscription == nil {
 			m.errorMessage = msg.Response.Error
 			if m.errorMessage == "" {
-				m.errorMessage = "Restart Steno to enable mode switching."
+				m.errorMessage = "Restart Pear to enable mode switching."
 			}
 			m.errorTransient = true
 			return m, tea.Batch(clearTransientErrorCmd(), statusCmd(m.client))
@@ -1700,7 +1700,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if !m.lowLatencySupported {
-			m.errorMessage = "Restart Steno to enable mode switching."
+			m.errorMessage = "Restart Pear to enable mode switching."
 			m.errorTransient = true
 			return m, clearTransientErrorCmd()
 		}
@@ -1953,7 +1953,7 @@ func (m Model) renderErrorModal() string {
 }
 
 func (m Model) renderHeader() string {
-	title := ui.TitleStyle.Render("STENO")
+	title := ui.TitleStyle.Render("PEAR")
 	if m.recognitionModel == "nova-3" {
 		title += " [CLOUD · Deepgram Nova-3]"
 	}
@@ -2494,7 +2494,7 @@ func (m Model) renderTranscriptPanel(width, height int) string {
 			lines = append(lines, ui.ErrorStyle.Render("  "+m.connError))
 			lines = append(lines, ui.DimStyle.Render("  Install with: make install"))
 		} else {
-			lines = append(lines, ui.DimStyle.Render("  Connecting to steno-daemon..."))
+			lines = append(lines, ui.DimStyle.Render("  Connecting to pear-daemon..."))
 		}
 	} else if len(m.entries) == 0 && len(m.partials) == 0 {
 		lines = append(lines, "")

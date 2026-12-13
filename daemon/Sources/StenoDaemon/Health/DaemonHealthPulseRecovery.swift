@@ -31,7 +31,7 @@ public struct DaemonHealthPulseRecovery: HealthPulseRecovering {
     /// be wired by a future supervisor without changing the coordinator tests.
     public static func defaultDaemonRestart() async throws {
         throw NSError(
-            domain: "StenoHealthPulse",
+            domain: "PearHealthPulse",
             code: 1,
             userInfo: [NSLocalizedDescriptionKey: "Full daemon restart requires launchd/supervisor handoff; leaving loud failure surfaced"]
         )

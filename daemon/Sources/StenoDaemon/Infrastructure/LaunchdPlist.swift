@@ -2,7 +2,7 @@ import Foundation
 
 /// Generates and manages launchd plist for the daemon.
 public enum LaunchdPlist {
-    public static let label = "com.steno.daemon"
+    public static let label = "com.pear.daemon"
 
     public static var plistPath: String {
         let home = FileManager.default.homeDirectoryForCurrentUser

@@ -6,17 +6,17 @@ import Testing
 @Suite("LaunchdPlist Tests")
 struct LaunchdPlistTests {
     @Test func labelIsCorrect() {
-        #expect(LaunchdPlist.label == "com.steno.daemon")
+        #expect(LaunchdPlist.label == "com.pear.daemon")
     }
 
     @Test func plistPathIsInLaunchAgents() {
         let path = LaunchdPlist.plistPath
         #expect(path.contains("Library/LaunchAgents"))
-        #expect(path.hasSuffix("com.steno.daemon.plist"))
+        #expect(path.hasSuffix("com.pear.daemon.plist"))
     }
 
     @Test func generateProducesValidXML() {
-        let xml = LaunchdPlist.generate(executablePath: "/usr/local/bin/steno-daemon")
+        let xml = LaunchdPlist.generate(executablePath: "/usr/local/bin/pear-daemon")
 
         #expect(xml.contains("<?xml version=\"1.0\""))
         #expect(xml.contains("<!DOCTYPE plist"))
@@ -25,14 +25,14 @@ struct LaunchdPlistTests {
     }
 
     @Test func generateContainsLabel() {
-        let xml = LaunchdPlist.generate(executablePath: "/usr/local/bin/steno-daemon")
+        let xml = LaunchdPlist.generate(executablePath: "/usr/local/bin/pear-daemon")
 
         #expect(xml.contains("<key>Label</key>"))
-        #expect(xml.contains("<string>com.steno.daemon</string>"))
+        #expect(xml.contains("<string>com.pear.daemon</string>"))
     }
 
     @Test func generateContainsExecutablePath() {
-        let path = "/opt/homebrew/bin/steno-daemon"
+        let path = "/opt/homebrew/bin/pear-daemon"
         let xml = LaunchdPlist.generate(executablePath: path)
 
         #expect(xml.contains("<string>\(path)</string>"))
@@ -40,14 +40,14 @@ struct LaunchdPlistTests {
     }
 
     @Test func generateHasRunAtLoad() {
-        let xml = LaunchdPlist.generate(executablePath: "/usr/local/bin/steno-daemon")
+        let xml = LaunchdPlist.generate(executablePath: "/usr/local/bin/pear-daemon")
 
         #expect(xml.contains("<key>RunAtLoad</key>"))
         #expect(xml.contains("<true/>"))
     }
 
     @Test func generateHasKeepAlive() {
-        let xml = LaunchdPlist.generate(executablePath: "/usr/local/bin/steno-daemon")
+        let xml = LaunchdPlist.generate(executablePath: "/usr/local/bin/pear-daemon")
 
         #expect(xml.contains("<key>KeepAlive</key>"))
         #expect(xml.contains("<key>SuccessfulExit</key>"))
@@ -55,7 +55,7 @@ struct LaunchdPlistTests {
     }
 
     @Test func generateHasLogPaths() {
-        let xml = LaunchdPlist.generate(executablePath: "/usr/local/bin/steno-daemon")
+        let xml = LaunchdPlist.generate(executablePath: "/usr/local/bin/pear-daemon")
 
         #expect(xml.contains("<key>StandardOutPath</key>"))
         #expect(xml.contains("<key>StandardErrorPath</key>"))
@@ -69,12 +69,12 @@ struct LaunchdPlistTests {
         defer { try? FileManager.default.removeItem(at: tempDir) }
 
         let plistPath = tempDir.appendingPathComponent("test.plist").path
-        let xml = LaunchdPlist.generate(executablePath: "/usr/local/bin/steno-daemon")
+        let xml = LaunchdPlist.generate(executablePath: "/usr/local/bin/pear-daemon")
         try xml.write(toFile: plistPath, atomically: true, encoding: .utf8)
 
         #expect(FileManager.default.fileExists(atPath: plistPath))
 
         let contents = try String(contentsOfFile: plistPath, encoding: .utf8)
-        #expect(contents.contains("com.steno.daemon"))
+        #expect(contents.contains("com.pear.daemon"))
     }
 }

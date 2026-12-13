@@ -121,10 +121,10 @@ func TestCleanStaleNoFiles(t *testing.T) {
 func TestFindBinaryEnvVar(t *testing.T) {
 	// Create a fake binary
 	dir := t.TempDir()
-	fakeBin := filepath.Join(dir, "steno-daemon")
+	fakeBin := filepath.Join(dir, "pear-daemon")
 	os.WriteFile(fakeBin, []byte("#!/bin/sh"), 0755)
 
-	t.Setenv("STENO_DAEMON_PATH", fakeBin)
+	t.Setenv("PEAR_DAEMON_PATH", fakeBin)
 
 	path, err := FindBinary()
 	if err != nil {
@@ -136,11 +136,11 @@ func TestFindBinaryEnvVar(t *testing.T) {
 }
 
 func TestFindBinaryEnvVarMissing(t *testing.T) {
-	t.Setenv("STENO_DAEMON_PATH", "/nonexistent/steno-daemon")
+	t.Setenv("PEAR_DAEMON_PATH", "/nonexistent/pear-daemon")
 
 	_, err := FindBinary()
 	if err == nil {
-		t.Fatal("expected error for missing STENO_DAEMON_PATH")
+		t.Fatal("expected error for missing PEAR_DAEMON_PATH")
 	}
 }
 
@@ -183,10 +183,10 @@ func TestReadLogTailShort(t *testing.T) {
 func TestPaths(t *testing.T) {
 	m := &Manager{BasePath: "/test/path"}
 
-	if m.pidPath() != "/test/path/steno.pid" {
+	if m.pidPath() != "/test/path/pear.pid" {
 		t.Errorf("pidPath = %q", m.pidPath())
 	}
-	if m.socketPath() != "/test/path/steno.sock" {
+	if m.socketPath() != "/test/path/pear.sock" {
 		t.Errorf("socketPath = %q", m.socketPath())
 	}
 	if m.logPath() != "/test/path/daemon.log" {
@@ -265,7 +265,7 @@ func (s *sleeper) isAlive() bool {
 func TestEnsureRunningHealthySocket(t *testing.T) {
 	// Unix domain socket paths on macOS are capped around 104 chars.
 	// t.TempDir() returns paths under /var/folders/... that blow the limit
-	// once we append /steno.sock, so use a short /tmp path instead.
+	// once we append /pear.sock, so use a short /tmp path instead.
 	dir, err := os.MkdirTemp("/tmp", "steno-ghost-")
 	if err != nil {
 		t.Fatalf("mkdir tmp: %v", err)
@@ -307,8 +307,8 @@ func TestEnsureRunningHealthySocket(t *testing.T) {
 func TestRecoverGhostIfNeededKillsOldGhost(t *testing.T) {
 	dir := t.TempDir()
 	m := &Manager{BasePath: dir}
-	// Identity check confirms the PID is a steno-daemon — kill path should run.
-	m.processIdentifier = stubIdentifier("/usr/local/bin/steno-daemon", nil)
+	// Identity check confirms the PID is a pear-daemon — kill path should run.
+	m.processIdentifier = stubIdentifier("/usr/local/bin/pear-daemon", nil)
 
 	s := startSleeper(t)
 
@@ -393,7 +393,7 @@ func TestRecoverGhostIfNeededSIGKILLEscalation(t *testing.T) {
 
 	dir := t.TempDir()
 	m := &Manager{BasePath: dir}
-	m.processIdentifier = stubIdentifier("/usr/local/bin/steno-daemon", nil)
+	m.processIdentifier = stubIdentifier("/usr/local/bin/pear-daemon", nil)
 
 	// Spawn a shell that traps and ignores SIGTERM, then sleeps. SIGKILL
 	// will still take it down. Give it a beat to install the trap before
@@ -436,7 +436,7 @@ func TestRecoverGhostIfNeededSIGKILLEscalation(t *testing.T) {
 func TestRecoverGhostIfNeededBoundaryAge(t *testing.T) {
 	dir := t.TempDir()
 	m := &Manager{BasePath: dir}
-	m.processIdentifier = stubIdentifier("/usr/local/bin/steno-daemon", nil)
+	m.processIdentifier = stubIdentifier("/usr/local/bin/pear-daemon", nil)
 
 	s := startSleeper(t)
 
@@ -473,7 +473,7 @@ func stubIdentifier(path string, err error) processIdentifier {
 }
 
 // TestRecoverGhostIfNeededUnrelatedProcess covers the PID-reuse safety case:
-// the PID file points at a live process that is NOT steno-daemon (the kernel
+// the PID file points at a live process that is NOT pear-daemon (the kernel
 // recycled the PID for an unrelated user process between the daemon's death
 // and our auto-heal pass). The auto-heal must NOT kill it. Stale state is
 // cleaned and the caller falls through to a fresh spawn.
@@ -631,7 +631,7 @@ func TestDefaultProcessIdentifierMissing(t *testing.T) {
 // The daemon must know which TUI owns it, even though it has its own session.
 func TestStartPassesTUIOwnerPID(t *testing.T) {
 	dir := t.TempDir()
-	binary := filepath.Join(dir, "steno-daemon")
+	binary := filepath.Join(dir, "pear-daemon")
 	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$(dirname \"$0\")/arguments\"\n"
 	if err := os.WriteFile(binary, []byte(script), 0755); err != nil {
 		t.Fatal(err)
@@ -692,7 +692,7 @@ func shortBasePath(t *testing.T) string {
 func TestRestartUsesLaunchdKickstartWhenJobLoaded(t *testing.T) {
 	dir := shortBasePath(t)
 	// Stand in for the daemon launchd brings back up.
-	ln, err := net.Listen("unix", filepath.Join(dir, "steno.sock"))
+	ln, err := net.Listen("unix", filepath.Join(dir, "pear.sock"))
 	if err != nil {
 		t.Fatalf("listen: %v", err)
 	}
@@ -733,8 +733,8 @@ func TestRestartUsesLaunchdKickstartWhenJobLoaded(t *testing.T) {
 	if fmt.Sprint(fake.calls) != fmt.Sprint(want) {
 		t.Fatalf("launchctl calls = %v, want %v", fake.calls, want)
 	}
-	if !strings.HasSuffix(target, "/com.steno.daemon") || !strings.HasPrefix(target, "gui/") {
-		t.Fatalf("target = %q, want gui/<uid>/com.steno.daemon", target)
+	if !strings.HasSuffix(target, "/com.pear.daemon") || !strings.HasPrefix(target, "gui/") {
+		t.Fatalf("target = %q, want gui/<uid>/com.pear.daemon", target)
 	}
 }
 
