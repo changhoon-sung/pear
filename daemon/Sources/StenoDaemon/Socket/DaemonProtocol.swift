@@ -5,6 +5,7 @@ public struct DaemonCommand: Codable, Sendable {
     public let recognitionModel: String?
     public let lowLatencyTranscription: Bool?
     public let cmd: String
+    public let sessionId: String?
     public let locale: String?
     public let device: String?
     public let systemAudio: Bool?
@@ -23,6 +24,7 @@ public struct DaemonCommand: Codable, Sendable {
 
     public init(
         cmd: String,
+        sessionId: String? = nil,
         locale: String? = nil,
         device: String? = nil,
         systemAudio: Bool? = nil,
@@ -35,6 +37,7 @@ public struct DaemonCommand: Codable, Sendable {
         self.recognitionModel = recognitionModel
         self.lowLatencyTranscription = lowLatencyTranscription
         self.cmd = cmd
+        self.sessionId = sessionId
         self.locale = locale
         self.device = device
         self.systemAudio = systemAudio

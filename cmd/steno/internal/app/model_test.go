@@ -288,7 +288,7 @@ func TestUnmarkedEntryRendersWithoutSuffix(t *testing.T) {
 }
 
 func TestToggleDuplicatesKeyHidesAndRestoresMarkedEntries(t *testing.T) {
-	// AE3: with marked entries visible, pressing `d` hides them; pressing
+	// AE3: with marked entries visible, pressing `D` hides them; pressing
 	// again restores them in dim+strike.
 	m := New()
 	m.connected = true
@@ -321,23 +321,23 @@ func TestToggleDuplicatesKeyHidesAndRestoresMarkedEntries(t *testing.T) {
 		t.Fatal("marked entries should be visible by default")
 	}
 
-	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'d'}})
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'D'}})
 	m2 := updated.(Model)
 	hidden := m2.View()
 	if strings.Contains(hidden, "marked entry") {
 		t.Errorf("entries should be hidden after `d`:\n%s", hidden)
 	}
-	if !strings.Contains(hidden, "d Show dups") {
+	if !strings.Contains(hidden, "D Show dups") {
 		t.Errorf("footer should reflect hide mode:\n%s", hidden)
 	}
 
-	updated2, _ := m2.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'d'}})
+	updated2, _ := m2.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'D'}})
 	m3 := updated2.(Model)
 	restored := m3.View()
 	if !strings.Contains(restored, "marked entry") {
 		t.Errorf("entries should be visible after second `d`:\n%s", restored)
 	}
-	if !strings.Contains(restored, "d Hide dups") {
+	if !strings.Contains(restored, "D Hide dups") {
 		t.Errorf("footer should reflect show mode:\n%s", restored)
 	}
 }
@@ -365,7 +365,7 @@ func TestToggleDuplicatesPreservesUnmarkedEntries(t *testing.T) {
 		SessionID: "sess-1", SequenceNumber: &unmarkedSeq,
 	})
 
-	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'d'}})
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'D'}})
 	hidden := updated.(Model).View()
 	if strings.Contains(hidden, "this is marked") {
 		t.Errorf("marked entry should be hidden:\n%s", hidden)
@@ -638,10 +638,6 @@ func TestViewWithoutSize(t *testing.T) {
 // fmt is needed for error messages
 var _ = fmt.Errorf
 
-// touch the auto-resume constant so the tests act as a smoke check
-// when its value drifts.
-var _ = defaultPauseAutoResumeSeconds
-
 // --- U9 tests ----------------------------------------------------------------
 
 // captureCommand spins up a fake daemon listener on a Unix socket and
@@ -723,7 +719,7 @@ func TestShiftNSendsDemarcate(t *testing.T) {
 	}
 }
 
-func TestPSendsPauseWith30Min(t *testing.T) {
+func TestPSendsPauseIndefinite(t *testing.T) {
 	m := New()
 	m.connected = true
 	m.engineStatus = StatusRecording
@@ -734,34 +730,13 @@ func TestPSendsPauseWith30Min(t *testing.T) {
 	if !strings.Contains(s, `"cmd":"pause"`) {
 		t.Errorf("expected pause cmd; got %q", s)
 	}
-	if !strings.Contains(s, `"autoResumeSeconds":1800`) {
-		t.Errorf("expected autoResumeSeconds=1800; got %q", s)
-	}
-	if strings.Contains(s, `"indefinite"`) {
-		t.Errorf("p should NOT set indefinite; got %q", s)
-	}
-}
-
-func TestShiftPSendsPauseIndefinite(t *testing.T) {
-	m := New()
-	m.connected = true
-	m.engineStatus = StatusRecording
-	m.width, m.height = 80, 24
-
-	data := captureCommand(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'P'}})
-	s := string(data)
-	if !strings.Contains(s, `"cmd":"pause"`) {
-		t.Errorf("expected pause cmd; got %q", s)
-	}
-	if !strings.Contains(s, `"indefinite":true`) {
-		t.Errorf("shift-p should set indefinite=true; got %q", s)
+	if !strings.Contains(s, `"indefinite":true`) || strings.Contains(s, "autoResumeSeconds") {
+		t.Errorf("p must pause without a timer, got %q", s)
 	}
 }
 
 func TestStartResponseUpdatesSystemAudioFromResponse(t *testing.T) {
-	// Reconfigure flows through StartResponseMsg, so the handler must read
-	// the response's systemAudio and update local state — otherwise the
-	// footer label sticks at the old value and the toggle is invisible.
+	// The engine picker should start from the daemon's confirmed input.
 	m := New()
 	m.systemAudio = false
 
@@ -781,37 +756,21 @@ func TestStartResponseUpdatesSystemAudioFromResponse(t *testing.T) {
 	}
 }
 
-func TestASendsReconfigureToggledOn(t *testing.T) {
-	m := New()
-	m.connected = true
-	m.engineStatus = StatusRecording
-	m.systemAudio = false
-	m.width, m.height = 80, 24
-
-	data := captureCommand(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'a'}})
-	s := string(data)
-	if !strings.Contains(s, `"cmd":"reconfigure"`) {
-		t.Errorf("expected reconfigure cmd; got %q", s)
-	}
-	if !strings.Contains(s, `"systemAudio":true`) {
-		t.Errorf("expected systemAudio=true (toggled from off); got %q", s)
-	}
-}
-
-func TestASendsReconfigureToggledOff(t *testing.T) {
-	m := New()
-	m.connected = true
-	m.engineStatus = StatusRecording
-	m.systemAudio = true
-	m.width, m.height = 80, 24
-
-	data := captureCommand(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'a'}})
-	s := string(data)
-	if !strings.Contains(s, `"cmd":"reconfigure"`) {
-		t.Errorf("expected reconfigure cmd; got %q", s)
-	}
-	if !strings.Contains(s, `"systemAudio":false`) {
-		t.Errorf("expected systemAudio=false (toggled from on); got %q", s)
+func TestEngineCanToggleEitherAudioMode(t *testing.T) {
+	for _, enabled := range []bool{true, false} {
+		m := pickerModel()
+		m.systemAudio = enabled
+		m, _ = pickerKey(m, engineKey("e"))
+		m, _ = pickerKey(m, tea.KeyMsg{Type: tea.KeyLeft})
+		key := tea.KeyDown
+		if enabled {
+			key = tea.KeyUp
+		}
+		m, _ = pickerKey(m, tea.KeyMsg{Type: key})
+		data := captureCommand(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+		if !strings.Contains(string(data), fmt.Sprintf(`"systemAudio":%t`, !enabled)) {
+			t.Fatalf("unexpected audio command %s", data)
+		}
 	}
 }
 
@@ -862,24 +821,6 @@ func TestHWhilePausedFlashesHint(t *testing.T) {
 	}
 	if _, ok := cmd().(PauseHintMsg); !ok {
 		t.Fatalf("expected PauseHintMsg, got %T", cmd())
-	}
-}
-
-func TestAWhilePausedFlashesHint(t *testing.T) {
-	// Toggling capture sources while paused is rejected — same UX as
-	// Shift+N: flash a hint instead of letting the daemon error.
-	m := New()
-	m.connected = true
-	m.engineStatus = StatusPaused
-	m.width, m.height = 80, 24
-	m.client = &daemon.Client{} // non-nil; won't be invoked on the paused branch
-
-	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'a'}})
-	if cmd == nil {
-		t.Fatal("expected a PauseHintMsg Cmd while paused")
-	}
-	if _, ok := cmd().(PauseHintMsg); !ok {
-		t.Errorf("expected PauseHintMsg while paused; got %T", cmd())
 	}
 }
 
@@ -1419,8 +1360,8 @@ func TestFooterReflectsEngineStatus(t *testing.T) {
 	if !strings.Contains(footer, "Shift+N") || !strings.Contains(footer, "New session") || strings.Contains(footer, "Space") {
 		t.Errorf("incorrect new session shortcut in footer: %q", footer)
 	}
-	if !strings.Contains(footer, "Pause 30m") {
-		t.Errorf("footer missing 'Pause 30m'; got %q", footer)
+	if !strings.Contains(footer, "p Pause") || strings.Contains(footer, "30m") || strings.Contains(footer, "P Pause") {
+		t.Errorf("expected a single pause toggle, got %q", footer)
 	}
 	if !strings.Contains(footer, "Health") {
 		t.Errorf("footer missing 'Health'; got %q", footer)
@@ -1428,7 +1369,7 @@ func TestFooterReflectsEngineStatus(t *testing.T) {
 
 	m.engineStatus = StatusPaused
 	footer = m.renderFooter()
-	if !strings.Contains(footer, "Resume") {
+	if !strings.Contains(footer, "p Resume") || strings.Contains(footer, "Discard") {
 		t.Errorf("footer missing 'Resume' while paused; got %q", footer)
 	}
 }
@@ -2424,7 +2365,7 @@ func TestHidingDuplicatesWhileScrolledKeepsTranscriptVisible(t *testing.T) {
 	// Scroll up from LIVE, then hide duplicates.
 	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyUp})
 	m = updated.(Model)
-	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'d'}})
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'D'}})
 	m = updated.(Model)
 
 	if m.transcriptScroll > m.maxTranscriptScroll() {

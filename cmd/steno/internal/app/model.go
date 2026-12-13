@@ -95,12 +95,7 @@ const (
 const firstLaunchMarkerFile = ".independent_archive_seen"
 
 // The first-launch banner can appear before the daemon reports its status.
-const firstLaunchBanner = "Audio and text stay on this Mac by default. Sessions without transcripts are deleted with their audio. Cloud recognition is opt-in. Press p to pause for 30 min or Shift+P to pause indefinitely. Press any key to dismiss."
-
-// defaultPauseAutoResumeSeconds is what the TUI sends with `p` (the
-// short-press pause). 30 minutes — matches the daemon-side default in
-// CommandDispatcher.defaultPauseAutoResumeSeconds (U10).
-const defaultPauseAutoResumeSeconds = 1800
+const firstLaunchBanner = "Audio and text stay on this Mac by default. Sessions without transcripts are deleted with their audio. Cloud recognition is opt-in. Press p to pause or resume. Press any key to dismiss."
 
 // TranscriptEntry is a finalized transcript line for display.
 //
@@ -270,9 +265,6 @@ type Model struct {
 
 	// Transcription language, confirmed by the daemon.
 	locale                  string
-	showLanguagePicker      bool
-	selectedLanguage        int
-	pendingLanguage         string
 	lowLatencyTranscription bool
 	lowLatencySupported     bool
 	modePending             bool
@@ -294,7 +286,7 @@ type Model struct {
 	errorHistory   []ErrorEntry
 	showErrorModal bool
 
-	// Duplicate-visibility toggle (`d` keybind). false = show marked
+	// Duplicate-visibility toggle (`D` keybind). false = show marked
 	// entries dim + struck through (default); true = hide them from the
 	// timeline entirely. Per-TUI-session, not persisted across restarts.
 	hideDuplicates bool
@@ -323,6 +315,7 @@ type Model struct {
 	store            *db.Store
 	archive          archiveView
 	enginePicker     enginePicker
+	discard          discardState
 	recognitionModel string
 
 	// Reconnect
@@ -569,17 +562,6 @@ func stopCmd(client *daemon.Client) tea.Cmd {
 	})
 }
 
-// pauseCmd sends a `pause` command with a finite auto-resume window. (U9)
-func pauseCmd(client *daemon.Client, autoResumeSeconds float64) tea.Cmd {
-	return onConnection(client, func() tea.Msg {
-		resp, err := client.SendCommand(daemon.PauseCmd(autoResumeSeconds))
-		if err != nil {
-			return DaemonEventErrorMsg{Err: err}
-		}
-		return PauseResponseMsg{Response: resp}
-	})
-}
-
 // pauseIndefiniteCmd sends a `pause` command with no auto-resume. (U9)
 func pauseIndefiniteCmd(client *daemon.Client) tea.Cmd {
 	return onConnection(client, func() tea.Msg {
@@ -588,20 +570,6 @@ func pauseIndefiniteCmd(client *daemon.Client) tea.Cmd {
 			return DaemonEventErrorMsg{Err: err}
 		}
 		return PauseResponseMsg{Response: resp}
-	})
-}
-
-// reconfigureCmd asks the daemon to apply a new capture configuration
-// (currently only `systemAudio`). The daemon performs an internal stop +
-// start; the response carries the new sessionId and systemAudio flag, which
-// is handled like any other start (reusing StartResponseMsg).
-func reconfigureCmd(client *daemon.Client, systemAudio bool) tea.Cmd {
-	return onConnection(client, func() tea.Msg {
-		resp, err := client.SendCommand(daemon.ReconfigureCmd(systemAudio))
-		if err != nil {
-			return DaemonEventErrorMsg{Err: err}
-		}
-		return StartResponseMsg{Response: resp}
 	})
 }
 
@@ -790,7 +758,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.statusText = "Daemon not running. Reconnecting..."
 		return m, reconnectCmd(m.reconnectAttempt)
 
-	case FastModeResponseMsg:
+	case discardResponseMsg:
+		return m.finishDiscard(msg)
+
+	case EngineResponseMsg:
 		m.modePending = false
 		if msg.Err != nil {
 			return m.Update(DaemonEventErrorMsg{Err: msg.Err})
@@ -806,23 +777,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.errorMessage = ""
 		m.partials = make(map[string]string)
 		if msg.Response.SessionID != "" && msg.Response.SessionID != m.sessionID {
-			m.entries = append(m.entries, TranscriptEntry{IsBoundary: true, Timestamp: time.Now()})
-		}
-		return m.Update(StatusResponseMsg{Response: msg.Response})
-
-	case LanguageResponseMsg:
-		m.pendingLanguage = ""
-		if msg.Err != nil {
-			return m.Update(DaemonEventErrorMsg{Err: msg.Err})
-		}
-		if !msg.Response.OK {
-			m.errorMessage = msg.Response.Error
-			m.errorTransient = true
-			return m, tea.Batch(clearTransientErrorCmd(), statusCmd(m.client))
-		}
-		m.errorMessage = ""
-		m.partials = make(map[string]string)
-		if msg.Response.SessionID != m.sessionID {
 			m.entries = append(m.entries, TranscriptEntry{IsBoundary: true, Timestamp: time.Now()})
 		}
 		return m.Update(StatusResponseMsg{Response: msg.Response})
@@ -888,7 +842,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.healthPulseRetryPending = true
 			m.enginePicker = enginePicker{}
 			m.modePending = false
-			m.pendingLanguage = ""
+			m.discard = discardState{}
 			m.connected = false
 			m.statusText = "Restarting daemon for health pulse..."
 			m.healthPulseNotice = ""
@@ -985,7 +939,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.enginePicker = enginePicker{}
 		m.modePending = false
-		m.pendingLanguage = ""
+		m.discard = discardState{}
 		m.healthPulseNotice = ""
 		m.resetLevelMeters()
 		m.connected = false
@@ -1071,13 +1025,17 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case PauseResponseMsg:
-		// Pause / resume responses primarily flow through the
-		// pause_state event; we only surface command-error feedback here.
+		// The pause_state event controls the status display. Resume also
+		// returns the fresh ID we need for session-scoped actions.
 		if !msg.Response.OK {
 			m.appendErrorHistory(msg.Response.Error)
 			m.errorMessage = msg.Response.Error
 			m.errorTransient = true
 			return m, clearTransientErrorCmd()
+		}
+		if id := msg.Response.SessionID; id != "" && id != m.sessionID && msg.Response.Recording != nil && *msg.Response.Recording {
+			m.sessionID = id
+			m.resetSpeakerOrder()
 		}
 		return m, nil
 
@@ -1663,9 +1621,8 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.handleEngineKey(msg)
 	}
 
-	// Quit still reaches the normal quit handler while the picker is open.
-	if m.showLanguagePicker && msg.String() != KeyQuit && msg.String() != KeyQuitUpper && msg.String() != KeyCtrlC {
-		return m.handleLanguageKey(msg)
+	if m.discard.target != "" && msg.String() != KeyCtrlC {
+		return m.handleDiscardKey(msg.String())
 	}
 
 	// Error modal intercepts E / esc to close.
@@ -1701,7 +1658,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.archive = archiveView{open: true, recordings: true}
 		return m.loadArchive(0)
 	case KeyEngine:
-		if m.connected && m.client != nil && !m.modePending && m.pendingLanguage == "" {
+		if m.connected && m.client != nil && !m.modePending {
 			m.enginePicker = enginePicker{open: true, draft: m.currentEngine()}
 		}
 		return m, nil
@@ -1721,17 +1678,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, demarcateCmd(m.client)
 
 	case KeyPause:
-		// U9: `p` toggles pause with 30-min auto-resume.
-		if !m.connected || m.client == nil {
-			return m, nil
-		}
-		if m.engineStatus == StatusPaused {
-			return m, resumeCmd(m.client)
-		}
-		return m, pauseCmd(m.client, defaultPauseAutoResumeSeconds)
-
-	case KeyPauseIndefinite:
-		// U9: `shift-p` toggles pause indefinitely.
+		// Only an explicit resume ends a pause initiated here.
 		if !m.connected || m.client == nil {
 			return m, nil
 		}
@@ -1743,29 +1690,6 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case KeyErrorHistory:
 		// U9: toggle error-history modal.
 		m.showErrorModal = !m.showErrorModal
-		return m, nil
-
-	case "f", "F":
-		if m.recognitionModel == "nova-3" {
-			return m, nil
-		}
-		if !m.connected || m.client == nil || m.modePending || m.pendingLanguage != "" {
-			return m, nil
-		}
-		if !m.lowLatencySupported {
-			m.errorMessage = "Restart Pear to enable mode switching."
-			m.errorTransient = true
-			return m, clearTransientErrorCmd()
-		}
-		m.modePending = true
-		return m, fastModeCmd(m.client, !m.lowLatencyTranscription, m.systemAudio)
-
-	case KeyLanguage:
-		if !m.connected || m.client == nil || m.pendingLanguage != "" || m.modePending {
-			return m, nil
-		}
-		m.showLanguagePicker = true
-		m.selectedLanguage = languageIndex(m.locale)
 		return m, nil
 
 	case KeyHealthPulse:
@@ -1780,21 +1704,11 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.setHealthPulseNotice("Running health pulse...")
 		return m, healthPulseCmd(m.client, true)
 
-	case KeySystemAudio:
-		if m.modePending || m.pendingLanguage != "" {
-			return m, nil
+	case KeyDiscard:
+		if m.canDiscard() {
+			m.discard.target = m.sessionID
 		}
-		// Toggle system-audio capture via the daemon's `reconfigure`
-		// command. Refuse while paused — the daemon would reject the
-		// implicit start anyway, and the flash hint is friendlier than a
-		// transient error.
-		if !m.connected || m.client == nil {
-			return m, nil
-		}
-		if m.engineStatus == StatusPaused {
-			return m, func() tea.Msg { return PauseHintMsg{} }
-		}
-		return m, reconfigureCmd(m.client, !m.systemAudio)
+		return m, nil
 
 	case KeyToggleDuplicates:
 		// Toggle visibility of dedup-marked entries. The render loop
@@ -1894,13 +1808,11 @@ func (m Model) View() string {
 	if m.enginePicker.open {
 		return m.renderEnginePicker()
 	}
-	top, bottom, height := m.liveFrame()
-	var panel string
-	if m.showLanguagePicker {
-		panel = m.renderLanguagePicker()
-	} else {
-		panel = m.renderTranscriptPanel(m.transcriptPanelWidth(), height)
+	if m.discard.target != "" {
+		return m.renderDiscard()
 	}
+	top, bottom, height := m.liveFrame()
+	panel := m.renderTranscriptPanel(m.transcriptPanelWidth(), height)
 	return strings.Join([]string{top, panel, bottom}, "\n")
 }
 
@@ -2015,9 +1927,6 @@ func (m Model) renderHeader() string {
 	}
 
 	language := languageLabel(m.locale)
-	if m.pendingLanguage != "" {
-		language += " → " + languageLabel(m.pendingLanguage) + "…"
-	}
 	mode := ""
 	if m.lowLatencySupported && m.recognitionModel != "nova-3" {
 		mode = " [ACCURATE]"
@@ -2560,7 +2469,7 @@ func (m Model) renderTranscriptPanel(width, height int) string {
 		// flush with segment text.
 		boundaryWidth := max(10, width-2)
 		for _, e := range m.entriesForDisplay(contentHeight) {
-			// Hide-mode (d keybind): skip marked entries entirely. The
+			// Hide-mode (D keybind): skip marked entries entirely. The
 			// dim+strike treatment is bypassed; m.entries is unchanged
 			// so re-toggling restores visibility instantly.
 			if m.hideDuplicates && e.Duplicate {

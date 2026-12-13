@@ -8,6 +8,7 @@ package daemon
 // when adding fields here, add them on the Swift side too. Field names
 // must match the JSON keys exactly.
 type Command struct {
+	SessionID               string   `json:"sessionId,omitempty"`
 	RecognitionModel        string   `json:"recognitionModel,omitempty"`
 	LowLatencyTranscription *bool    `json:"lowLatencyTranscription,omitempty"`
 	Cmd                     string   `json:"cmd"`

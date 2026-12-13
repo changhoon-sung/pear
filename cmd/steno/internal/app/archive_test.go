@@ -272,3 +272,60 @@ func TestSessionContextVisibleInListAndReader(t *testing.T) {
 		}
 	}
 }
+
+func TestArchiveDeleteDefaultsToNoInListAndReader(t *testing.T) {
+	mock := filepath.Join(t.TempDir(), "pear-daemon")
+	if err := os.WriteFile(mock, []byte("#!/bin/sh\nprintf '%s' \"$*\"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PEAR_DAEMON_PATH", mock)
+	t.Setenv("PEAR_DB", "")
+	for _, reader := range []*transcriptReader{nil, {}} {
+		m := pickerModel()
+		m.width, m.height = 32, 14
+		m.archive = archiveView{open: true, recordings: true, reader: reader, selected: 1,
+			rows: []db.Passage{{SessionID: "keep"}, {SessionID: "target", Info: &db.SessionInfo{Status: "completed"}}}}
+		next, cmd := pickerKey(m, engineKey("d"))
+		if cmd != nil || next.archive.confirm != "" || next.discard.target != "" {
+			t.Fatal("lowercase d in Archive must not discard live audio")
+		}
+		confirm, cmd := pickerKey(m, engineKey("D"))
+		if cmd != nil || !strings.Contains(confirm.View(), "[y/N]") || !strings.Contains(confirm.View(), "target") {
+			t.Fatalf("missing delete prompt: %s", confirm.View())
+		}
+		for _, key := range []tea.KeyMsg{{Type: tea.KeyEnter}, {Type: tea.KeyEsc}, engineKey("n"), engineKey("N"), engineKey("D")} {
+			got, cmd := pickerKey(confirm, key)
+			if cmd != nil || got.archive.confirm != "" || got.archive.reader != reader || got.archive.selected != 1 || !got.archive.open {
+				t.Fatalf("%s should cancel, keeping the current view", key.String())
+			}
+		}
+		for _, key := range []string{"y", "Y"} {
+			pending, cmd := pickerKey(confirm, engineKey(key))
+			if cmd == nil {
+				t.Fatalf("%s did not confirm", key)
+			}
+			result := cmd().(archiveResult)
+			if result.err != nil || result.message != "archive delete target --confirm-delete" || result.deleted != "target" {
+				t.Fatalf("wrong delete: %+v", result)
+			}
+			after, _ := applyUpdate(pending, result)
+			if after.archive.reader != nil || !after.archive.open {
+				t.Fatal("deletion should return to the archive")
+			}
+		}
+	}
+}
+
+func TestArchiveDIsTextDuringSearchAndProtectsActiveSession(t *testing.T) {
+	m := pickerModel()
+	m.archive = archiveView{open: true, editing: true, rows: []db.Passage{{SessionID: "live", Info: &db.SessionInfo{Status: "active"}}}}
+	m, _ = pickerKey(m, engineKey("D"))
+	if m.archive.input != "D" || m.archive.confirm != "" {
+		t.Fatal("D should be searchable")
+	}
+	m, _ = pickerKey(m, tea.KeyMsg{Type: tea.KeyEsc})
+	m, cmd := pickerKey(m, engineKey("D"))
+	if cmd != nil || m.archive.confirm != "" || m.archive.notice == "" {
+		t.Fatal("cannot delete the active session in archive")
+	}
+}

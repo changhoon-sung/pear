@@ -39,19 +39,19 @@ Run `~/.local/bin/pear` to start the terminal UI and recording. Allow microphone
 | Key | Action |
 | --- | --- |
 | Shift+N | Begin another session while capture continues |
-| p / P | Pause for 30 minutes or indefinitely. Press again to resume |
-| a | Toggle system audio |
-| l | Choose English or Korean |
-| f | Change between low latency and accurate local recognition |
+| p | Pause until you press `p` again to resume |
 | e | Choose the engine, recognition mode, language and audio input |
 | / | Open the archive |
-| d | Toggle display of marked duplicates |
+| d | Discard the current live session and quit. Confirm with `y` or cancel with Enter or Esc |
+| Shift+D | Toggle display of marked duplicates |
 | j / k or arrows | Scroll |
 | Shift+E | Open error history |
 | h | Run the audible health check |
-| q | Quit |
+| q | Quit normally and keep sessions with a transcript |
 
-Low latency is the default for new settings. It requests fast provisional results and asks Apple's analyzer to finalize after roughly 320 ms of quiet following a signal. The recognizer decides which text is final. Pauses in speech can split sentences, and background noise can prevent the quiet detector from firing. Press `f` for more context if accuracy suffers. Existing settings are respected.
+Low latency is the default for new settings. It requests fast provisional results and asks Apple's analyzer to finalize after roughly 320 ms of quiet following a signal. The recognizer decides which text is final. Pauses in speech can split sentences, and background noise can prevent the quiet detector from firing. For more context, open `e` and choose Accurate under Mode. Existing settings are respected.
+
+Discard applies only to the current live session. Pear checks the session ID again, stops capture and deletes that session’s transcript, re-transcriptions, audio and generated Finder mix before exiting. Earlier sessions remain available. If the session changed or deletion failed, Pear stays open. Copies you made outside Pear and text already read by an agent are unaffected.
 
 ### Engine selection
 
@@ -98,7 +98,7 @@ budget from:2026-12-11 until:2026-12-12 source:sys
 Time bounds include the start and exclude the end. Use local dates, local times such as `2026-12-11T09:30`, or RFC 3339. The filters `session:ID` and `speaker:ID` accept ID prefixes from the selected row. Speaker IDs appear when diarization is available. Use `source:mic` or `source:sys` to select an input.
 
 - On a completed session, `r` transcribes both available tracks locally. Uppercase `C` followed by typing `SEND` and Enter uploads the entire selected session to [Deepgram](https://developers.deepgram.com/reference/speech-to-text/listen-pre-recorded) for one transcription. Both actions preserve the original and add searchable passages outside the live feed. Each block is transcribed separately, so words near a block boundary may lose context.
-- Uppercase `D` followed by typing `DELETE` and Enter permanently removes that session, its passages and both tracks from the database. Active sessions and the current pause marker are protected. SQLite may reuse the freed space without shrinking the file.
+- Press uppercase `D` in either the list or transcript to delete the selected session, all its passages and its audio. At `[y/N]`, press `y` or `Y` to delete immediately. Enter, `n` or Esc cancels. Active sessions and the current pause marker are protected. SQLite may reuse the freed space without shrinking the file.
 
 The archive lives at `~/Library/Application Support/Pear/pear.sqlite`. Each input goes to live recognition as PCM. A separate encoder stores mono AAC-LC at a target of 48 kbps per input in approximately 15-second M4A blocks. Two continuous inputs use about 43 MB per hour before overhead. Blocks become playable when saved. A normal pause or stop flushes the tail. A crash can lose the open block. Recordings with text are kept until you delete them, regardless of their age or duration. Monitor free space and back up the database using a SQLite-aware tool.
 

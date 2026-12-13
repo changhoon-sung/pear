@@ -11,40 +11,26 @@ type shortcut struct {
 	key, label, compact string
 }
 
-// The audio label describes what pressing a will do.
 func (m Model) renderFooter() string {
 	hints := []shortcut{{"/", "Archive", "Archive"}}
 	if m.connected {
-		audio := "On"
-		if m.systemAudio {
-			audio = "Off"
-		}
+		pause := "Pause"
 		if m.engineStatus == StatusPaused {
-			hints = append(hints, shortcut{"p/P", "Resume", "Resume"})
-		} else {
-			hints = append(hints, shortcut{KeyPause, "Pause 30m", "30m"}, shortcut{KeyPauseIndefinite, "Pause", "Pause"})
+			pause = "Resume"
 		}
-		mode := "Low latency"
-		if m.lowLatencySupported {
-			mode = "Low latency:off"
-			if m.lowLatencyTranscription {
-				mode = "Low latency:on"
-			}
-		}
+		hints = append(hints, shortcut{KeyPause, pause, pause}, shortcut{KeyEngine, "Engine", "Engine"})
 		dups := "Hide dups"
 		if m.hideDuplicates {
 			dups = "Show dups"
 		}
-		hints = append(hints, shortcut{KeyEngine, "Engine", "Engine"})
-		if m.recognitionModel != "nova-3" {
-			hints = append(hints, shortcut{"f", mode, "Latency"})
-		}
 		hints = append(hints,
-			shortcut{KeyLanguage, "Language", "Lang"}, shortcut{"Shift+N", "New session", "New"},
+			shortcut{"Shift+N", "New session", "New"},
 			shortcut{KeyErrorHistory, "Errors", "Errors"}, shortcut{KeyHealthPulse, "Health", "Health"},
-			shortcut{KeySystemAudio, "Sys Audio " + audio, "Sys " + audio},
 			shortcut{KeyToggleDuplicates, dups, "Dups"}, shortcut{"j/k", "Nav", "Nav"},
 			shortcut{"↑↓", "Scroll", "Scroll"})
+		if m.engineStatus == StatusRecording {
+			hints = append(hints, shortcut{KeyDiscard, "Discard & quit", "Discard"})
+		}
 	}
 	hints = append(hints, shortcut{KeyQuit, "Quit", "Quit"})
 	footer := wrapShortcuts(hints, m.width, false)

@@ -53,6 +53,9 @@ public actor CommandDispatcher {
         case "stop":
             response = await handleStop()
 
+        case "discard":
+            response = await handleDiscard(command)
+
         case "status":
             response = await handleStatus()
 
@@ -124,8 +127,20 @@ public actor CommandDispatcher {
         return DaemonResponse(ok: true, recording: false)
     }
 
+    private func handleDiscard(_ command: DaemonCommand) async -> DaemonResponse {
+        guard let key = command.sessionId, let id = UUID(uuidString: key) else {
+            return .failure("Discard requires the current live session ID.")
+        }
+        do {
+            try await engine.discard(session: id)
+            return DaemonResponse(ok: true, sessionId: key, recording: false, status: "idle")
+        } catch {
+            return .failure(error.localizedDescription)
+        }
+    }
+
     /// Reconfigure capture sources or transcription language on the live
-    /// session. The TUI uses this for the `a` toggle and `l` language picker.
+    /// session. The TUI uses this for the engine picker.
     /// The existing locale and device are preserved unless overridden.
     ///
     /// Implemented as stop + start so the daemon doesn't have to grow a

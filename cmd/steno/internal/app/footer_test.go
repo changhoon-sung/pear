@@ -22,17 +22,15 @@ func TestLiveFooterWrapsCompleteShortcuts(t *testing.T) {
 		m = next.(Model)
 		for _, enabled := range []bool{false, true} {
 			m.systemAudio = enabled
-			action := "a Sys Audio On"
-			if enabled {
-				action = "a Sys Audio Off"
-			}
 			footer := ansi.Strip(m.renderFooter())
-			if !strings.Contains(footer, action) || !strings.HasPrefix(footer, "/ Archive") || strings.Index(footer, action) < strings.Index(footer, "h Health") {
-				t.Errorf("%dx%d: missing or misplaced %q: %q", width, height, action, footer)
-			}
-			for _, item := range []string{"/ Archive", "p Pause 30m", "P Pause", "Shift+N New session", "l Language", "e Engine", "E Errors", "h Health", "d Hide dups", "q Quit"} {
+			for _, item := range []string{"/ Archive", "p Pause", "Shift+N New session", "e Engine", "E Errors", "h Health", "D Hide dups", "d Discard & quit", "q Quit"} {
 				if strings.Count(footer, item) != 1 {
 					t.Errorf("width %d: broken shortcut %q in %q", width, item, footer)
+				}
+			}
+			for _, removed := range []string{"30m", "P Pause", "f Low latency", "Sys Audio", "l Language", "c Cloud"} {
+				if strings.Contains(footer, removed) {
+					t.Errorf("obsolete shortcut %q: %s", removed, footer)
 				}
 			}
 			view := ansi.Strip(m.View())
@@ -56,12 +54,12 @@ func TestFooterReservesRoomForLiveNotices(t *testing.T) {
 		m.entries = append(m.entries, TranscriptEntry{Text: fmt.Sprintf("item %d", i)})
 	}
 	view := ansi.Strip(m.View())
-	if lipgloss.Width(view) > m.width || lipgloss.Height(view) > m.height || !strings.Contains(view, "item 49") || !strings.Contains(view, "a Sys Audio On") || !strings.Contains(view, "q Quit") {
+	if lipgloss.Width(view) > m.width || lipgloss.Height(view) > m.height || !strings.Contains(view, "item 49") || !strings.Contains(view, "e Engine") || !strings.Contains(view, "q Quit") {
 		t.Fatalf("incomplete live view:\n%s", view)
 	}
 }
 
-func TestShortTerminalReservesLiveSpeechAndAudioToggle(t *testing.T) {
+func TestShortTerminalReservesLiveSpeechAndDiscard(t *testing.T) {
 	m := New()
 	m.connected, m.recording, m.engineStatus = true, true, StatusRecording
 	m.lowLatencySupported = true
@@ -72,7 +70,7 @@ func TestShortTerminalReservesLiveSpeechAndAudioToggle(t *testing.T) {
 			for _, entries := range [][]TranscriptEntry{nil, {{Text: "hi", Source: "microphone"}}} {
 				m.entries = entries
 				view := ansi.Strip(m.View())
-				if lipgloss.Width(view) > m.width || lipgloss.Height(view) > m.height || !strings.Contains(view, "a Sys") || !strings.Contains(view, "q Quit") || (len(entries) > 0 && !strings.Contains(view, "hi")) {
+				if lipgloss.Width(view) > m.width || lipgloss.Height(view) > m.height || !strings.Contains(view, "d Discard") || !strings.Contains(view, "q Quit") || (len(entries) > 0 && !strings.Contains(view, "hi")) {
 					t.Errorf("%dx%d: clipped live screen:\n%s", m.width, m.height, view)
 				}
 			}

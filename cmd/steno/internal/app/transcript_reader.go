@@ -218,7 +218,7 @@ func (m Model) renderTranscriptReader() string {
 	for len(lines) < 4+n {
 		lines = append(lines, "")
 	}
-	lines = append(lines, a.notice, "↑↓ scroll   ←→ page   Home/End   g refresh", "c Copy all   f Show in Finder   Esc back")
+	lines = append(lines, a.notice, "↑↓ scroll   ←→ page   Home/End   g refresh", "c Copy all   D Delete   f Show in Finder   Esc back")
 	for i, line := range lines {
 		lines[i] = truncateToWidth(line, m.width)
 	}

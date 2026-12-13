@@ -9,6 +9,7 @@ enum ArchiveError: String, LocalizedError {
     case missingKey = "Deepgram requires DEEPGRAM_API_KEY in the launching environment."
     case badResponse = "Deepgram transcription failed. Check your key, network and language."
     case playback = "Unable to play the selected audio."
+    case liveSessionChanged = "The live session changed or is no longer recording. Nothing was discarded."
     case invalidSelection = "Choose a valid passage or session."
     var errorDescription: String? { rawValue }
 }

@@ -21,6 +21,7 @@ type archiveView struct {
 	reader                          *transcriptReader
 	open, editing, recordings, more bool
 	query, input, confirm, notice   string
+	deleteTarget                    string
 	rows                            []db.Passage
 	selected, offset, detailOffset  int
 	job                             *archiveJob
@@ -123,6 +124,8 @@ func (m Model) archiveResult(r archiveResult) (tea.Model, tea.Cmd) {
 		a.reader = r.reader
 	}
 	if r.deleted != "" {
+		a.reader = nil
+		a.rows, a.selected = nil, 0
 		m.entries = slices.DeleteFunc(m.entries, func(e TranscriptEntry) bool { return e.SessionID == r.deleted })
 	}
 	if r.reload {
@@ -154,6 +157,9 @@ func (m Model) archiveCommand(action string, args ...string) (tea.Model, tea.Cmd
 	job := &archiveJob{cancel: cancel}
 	m.archive.job = job
 	m.archive.notice = action + " in progress · Esc cancels"
+	if action == "delete" {
+		m.archive.notice = "Deleting session…"
+	}
 	if action == "reveal" {
 		m.archive.notice = "Preparing recording for Finder…   Esc cancels"
 	}
@@ -222,7 +228,7 @@ func (m Model) archiveKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if k == KeyEsc {
 		switch {
 		case a.editing || a.confirm != "":
-			a.editing, a.confirm, a.input = false, "", ""
+			a.editing, a.confirm, a.input, a.deleteTarget = false, "", "", ""
 		case a.job != nil && a.job.cancel != nil:
 			a.job.cancel()
 		case a.reader != nil:
@@ -237,9 +243,6 @@ func (m Model) archiveKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if a.job != nil {
 		return m, nil
 	}
-	if a.reader != nil {
-		return m.transcriptKey(k)
-	}
 	if a.editing {
 		if k == KeyEnter {
 			if _, err := archiveFilter(a.input); err != nil {
@@ -252,22 +255,38 @@ func (m Model) archiveKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		a.input = editArchiveText(a.input, key)
 		return m, nil
 	}
-	if a.confirm != "" {
+	if a.confirm == "D" {
+		target := a.deleteTarget
+		a.confirm, a.deleteTarget = "", ""
+		if (k == "y" || k == "Y") && target != "" && a.selected < len(a.rows) && a.rows[a.selected].SessionID == target {
+			return m.archiveCommand("delete", target, "--confirm-delete")
+		}
+		return m, nil
+	}
+	if a.confirm == "C" {
 		if k != KeyEnter {
 			a.input = editArchiveText(a.input, key)
 			return m, nil
 		}
-		action, input := a.confirm, a.input
+		input := a.input
 		a.confirm, a.input = "", ""
-		selected := a.rows[a.selected]
-		if action == "C" && input == "SEND" {
-			return m.archiveCommand("transcribe", selected.SessionID, "--model", "nova-3")
-		}
-		if action == "D" && input == "DELETE" {
-			return m.archiveCommand("delete", selected.SessionID, "--confirm-delete")
+		if input == "SEND" {
+			return m.archiveCommand("transcribe", a.rows[a.selected].SessionID, "--model", "nova-3")
 		}
 		a.notice = "Cancelled"
 		return m, nil
+	}
+	if k == "D" && len(a.rows) > 0 {
+		selected := a.rows[a.selected]
+		if (selected.Info != nil && selected.Info.Status == "active") || (m.recording && m.sessionID == selected.SessionID) {
+			a.notice = "Active session. Use d on the live screen to discard it."
+			return m, nil
+		}
+		a.confirm, a.deleteTarget, a.notice = "D", selected.SessionID, ""
+		return m, nil
+	}
+	if a.reader != nil {
+		return m.transcriptKey(k)
 	}
 	switch k {
 	case "/":
@@ -304,7 +323,7 @@ func (m Model) archiveKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if a.offset > 0 {
 			return m.loadArchive(a.offset - archivePageSize)
 		}
-	case KeyEnter, "r", "C", "D":
+	case KeyEnter, "r", "C":
 		if len(a.rows) == 0 {
 			return m, nil
 		}
@@ -330,6 +349,20 @@ func (m Model) passageLines() []string {
 
 func (m Model) renderArchive() string {
 	a := m.archive
+	if a.confirm == "D" {
+		p := a.rows[a.selected]
+		question := "Delete this session? [y/N]"
+		if m.width < 26 {
+			question = "Delete session? [y/N]"
+		}
+		lines := []string{ui.TitleStyle.Render("Archive · Delete"), m.renderStatusBar(),
+			"Session " + shortID(a.deleteTarget) + " · " + p.CapturedAt.Local().Format("Jan 02 15:04"),
+			strings.Join(strings.Fields(p.Text), " "), "", "Includes text and audio.", ui.FooterKeyStyle.Render(question)}
+		for i, line := range lines {
+			lines[i] = truncateToWidth(line, m.width)
+		}
+		return strings.Join(lines, "\n")
+	}
 	if a.reader != nil {
 		return m.renderTranscriptReader()
 	}
@@ -411,8 +444,6 @@ func (m Model) renderArchive() string {
 		lines = append(lines, truncateToWidth(strings.Join(strings.Fields(a.notice), " "), m.width))
 	}
 	switch a.confirm {
-	case "D":
-		lines = append(lines, "Permanently erase this entire session and all audio? Type DELETE and Enter.", a.input+"▌")
 	case "C":
 		lines = append(lines, "Send this entire session's audio to Deepgram Nova-3? Type SEND and Enter.", a.input+"▌")
 	default:
@@ -421,7 +452,7 @@ func (m Model) renderArchive() string {
 		}
 		lines = append(lines, "Enter Full transcript   f Show in Finder   Esc back",
 			"/ search   Tab sessions/passages   ↑↓ select   ←→ page   g refresh",
-			"r transcribe locally   C cloud   D delete")
+			"D Delete   r Transcribe locally   C Nova-3")
 	}
 	for i, line := range lines {
 		lines[i] = truncateToWidth(line, m.width)

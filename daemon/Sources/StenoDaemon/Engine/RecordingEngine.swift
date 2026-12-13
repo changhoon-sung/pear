@@ -1080,6 +1080,22 @@ public actor RecordingEngine {
 
     /// Stop recording and finalize the session.
     public func stop() async {
+        _ = await stopCurrentSession(discarding: nil)
+    }
+
+    /// Only the session the caller confirmed can be stopped and removed.
+    /// Drain audio and recognition first, then use the archive's transactional
+    /// deletion so the feed, revisions, audio blocks and Finder mix go with it.
+    func discard(session id: UUID) async throws {
+        guard let archive, status == .recording, currentSession?.id == id,
+              lifecycleCommandsInFlight == 0, !pauseInProgress, !isStopping,
+              await stopCurrentSession(discarding: id) == id else {
+            throw ArchiveError.liveSessionChanged
+        }
+        try await archive.delete(session: id)
+    }
+
+    private func stopCurrentSession(discarding target: UUID?) async -> UUID? {
         lifecycleCommandsInFlight += 1
         defer { lifecycleCommandsInFlight -= 1 }
 
@@ -1090,6 +1106,11 @@ public actor RecordingEngine {
         // its anchor back, and the teardown below closes that row
         // properly.
         await cancelErrorRecoveryAndWait()
+        // The actor can be re-entered while waiting for recovery.
+        if let target {
+            guard status == .recording, currentSession?.id == target,
+                  lifecycleCommandsInFlight == 1, !pauseInProgress else { return nil }
+        }
 
         // Allow stopping from `.recovering` too (U5): an in-flight
         // restart must be cancellable mid-backoff so user-initiated
@@ -1104,7 +1125,7 @@ public actor RecordingEngine {
             || status == .starting
             || status == .recovering
             || status == .paused
-            || status == .error else { return }
+            || status == .error else { return nil }
         lifecycleGeneration += 1
 
         // U10: if we were paused, cancel the auto-resume timer and clear
@@ -1116,7 +1137,7 @@ public actor RecordingEngine {
             pauseExpiresAt = nil
             isPauseIndefinite = false
             await setStatus(.idle)
-            return
+            return nil
         }
 
         isStopping = true
@@ -1203,12 +1224,13 @@ public actor RecordingEngine {
         // Done AFTER the cancel-all above so the synchronous pass we run
         // here is the only one in-flight. The pruner is no-op on
         // sessions that meet none of the empty criteria.
-        if let id = closingSessionId {
+        if let id = closingSessionId, id != target {
             await dedupAndMaybePrune(sessionId: id)
         }
 
         await setStatus(.idle)
         isStopping = false
+        return closingSessionId
     }
 
     /// #76 Step 1 recovery: rebuild the production capture/transcription
@@ -3893,6 +3915,8 @@ public actor RecordingEngine {
     /// (`pendingDemarcate` -> heal completion) can call it on the same
     /// terms.
     private func performDemarcate() async throws -> Session {
+        lifecycleCommandsInFlight += 1
+        defer { lifecycleCommandsInFlight -= 1 }
         guard let closing = currentSession else {
             throw RecordingEngineError.notRecording
         }

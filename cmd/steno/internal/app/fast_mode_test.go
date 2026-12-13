@@ -8,83 +8,50 @@ import (
 	"testing"
 )
 
-func TestFastModeKeySendsToggle(t *testing.T) {
-	m := New()
-	m.connected = true
-	m.lowLatencySupported = true
-	data := captureCommand(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'f'}})
-	var command map[string]any
-	if err := json.Unmarshal(data, &command); err != nil {
-		t.Fatal(err)
-	}
-	if command["cmd"] != "reconfigure" || command["lowLatencyTranscription"] != true {
-		t.Fatalf("f did not request low-latency mode: %s", data)
-	}
-}
-
-func TestFastModeOffIsExplicitOnWire(t *testing.T) {
-	m := New()
-	m.connected = true
-	m.lowLatencySupported = true
-	m.lowLatencyTranscription = true
-	data := captureCommand(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'f'}})
-	var command map[string]any
-	if err := json.Unmarshal(data, &command); err != nil {
-		t.Fatal(err)
-	}
-	if mode, ok := command["lowLatencyTranscription"]; !ok || mode != false {
-		t.Fatalf("off was omitted: %s", data)
+func TestEngineFastModeSendsExplicitPreference(t *testing.T) {
+	for _, fast := range []bool{true, false} {
+		m := pickerModel()
+		m.lowLatencySupported, m.lowLatencyTranscription = true, !fast
+		m, _ = pickerKey(m, engineKey("e"))
+		m, _ = pickerKey(m, tea.KeyMsg{Type: tea.KeyTab})
+		key := tea.KeyDown
+		if fast {
+			key = tea.KeyUp
+		}
+		m, _ = pickerKey(m, tea.KeyMsg{Type: key})
+		data := captureCommand(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+		var cmd daemon.Command
+		if err := json.Unmarshal(data, &cmd); err != nil {
+			t.Fatal(err)
+		}
+		if cmd.LowLatencyTranscription == nil || *cmd.LowLatencyTranscription != fast {
+			t.Fatalf("missing latency choice: %s", data)
+		}
 	}
 }
 
-func TestFastModeWaitsForDaemonAndShowsState(t *testing.T) {
-	m := New()
-	m.connected = true
+func TestEngineModeWaitsForConfirmation(t *testing.T) {
+	m := pickerModel()
 	m.lowLatencySupported = true
-	m.client = &daemon.Client{}
-	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'f'}})
-	m = updated.(Model)
+	m, _ = pickerKey(m, engineKey("e"))
+	m, _ = pickerKey(m, tea.KeyMsg{Type: tea.KeyRight})
+	m, _ = pickerKey(m, tea.KeyMsg{Type: tea.KeyUp})
+	m, cmd := pickerKey(m, tea.KeyMsg{Type: tea.KeyEnter})
 	if cmd == nil || !m.modePending || m.lowLatencyTranscription {
-		t.Fatal("mode changed before confirmation")
+		t.Fatal("must wait for confirmation")
 	}
-	updated, _ = m.Update(FastModeResponseMsg{Response: daemon.Response{OK: true, LowLatencyTranscription: daemon.BoolPtr(true)}})
-	m = updated.(Model)
-	if !m.lowLatencyTranscription || m.modePending {
-		t.Fatal("daemon confirmation not applied")
-	}
-	if !strings.Contains(m.renderHeader(), "LOW LATENCY") || !strings.Contains(m.renderFooter(), "Low latency:on") {
-		t.Fatal("mode must be visible")
+	m, _ = applyUpdate(m, EngineResponseMsg{Response: daemon.Response{OK: true, LowLatencyTranscription: daemon.BoolPtr(true)}})
+	if !m.lowLatencyTranscription || m.modePending || !strings.Contains(m.renderHeader(), "LOW LATENCY") {
+		t.Fatal("confirmed mode is missing")
 	}
 }
 
-func TestFastModeDoesNotResumePausedRecording(t *testing.T) {
-	m := New()
-	m.connected = true
-	m.lowLatencySupported = true
-	m.client = &daemon.Client{}
-	m.engineStatus = StatusPaused
-	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'f'}})
-	m = updated.(Model)
-	if cmd == nil || !m.modePending || m.recording {
-		t.Fatal("paused mode should request a preference change only")
-	}
-	updated, _ = m.Update(FastModeResponseMsg{Response: daemon.Response{
-		OK: true, LowLatencyTranscription: daemon.BoolPtr(true), Recording: daemon.BoolPtr(false),
-		Status: "paused", Paused: daemon.BoolPtr(true), PausedIndefinitely: daemon.BoolPtr(true),
-	}})
-	m = updated.(Model)
-	if m.recording || m.engineStatus != StatusPaused || !m.pausedIndefinitely || !m.lowLatencyTranscription {
-		t.Fatal("mode response changed pause state")
-	}
-}
-
-func TestFastModeDoesNotReconfigureOldDaemon(t *testing.T) {
-	m := New()
-	m.connected = true
-	m.client = &daemon.Client{}
-	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'f'}})
-	if updated.(Model).modePending || !strings.Contains(updated.(Model).errorMessage, "Restart") {
-		t.Fatal("old daemon must not be restarted by an unsupported toggle")
+func TestOldDaemonSkipsUnsupportedMode(t *testing.T) {
+	m := pickerModel()
+	m, _ = pickerKey(m, engineKey("e"))
+	m, _ = pickerKey(m, tea.KeyMsg{Type: tea.KeyRight})
+	if m.enginePicker.column != languageColumn {
+		t.Fatal("unsupported mode must not be selectable")
 	}
 }
 

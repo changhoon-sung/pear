@@ -46,7 +46,7 @@ func (m Model) handleEngineKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
-	if !m.connected || m.client == nil || m.modePending || m.pendingLanguage != "" || m.engineStatus == StatusPaused {
+	if !m.connected || m.client == nil || m.modePending || m.engineStatus == StatusPaused {
 		p.confirming = false
 		return m, nil
 	}
@@ -87,7 +87,7 @@ func (m Model) handleEngineKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if p.draft.cloud {
 			p.draft.fast = current.fast
 		}
-		if p.draft == current {
+		if p.draft == current && m.recording {
 			*p = enginePicker{}
 		} else if p.draft.cloud {
 			p.confirming = true
