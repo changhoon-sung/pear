@@ -45,6 +45,7 @@ The bottom line shows the primary controls. Press `?` for all live shortcuts and
 | Shift+N | Begin another session while capture continues |
 | p | Pause or resume during this run |
 | e | Choose the engine, recognition mode, language and audio input |
+| a | Toggle microphone only (`Mic`) and microphone plus system audio (`Mic+Sys`) |
 | / | Open the archive |
 | d | Discard the recording or paused session and quit. Confirm with `y` or cancel with Enter or Esc |
 | Shift+D | Toggle display of marked duplicates |
@@ -61,6 +62,8 @@ Fast preview is enabled for new settings. Selecting **Accurate** under `e` → M
 Discard applies only to the current live or paused session. With no current target, `d` exits without deleting an earlier recording. Pear checks the session ID again, stops capture and deletes that session’s transcript, re-transcriptions, audio and generated Finder mix before exiting. Earlier sessions remain available. If the session changed or deletion failed, Pear stays open. Copies you made outside Pear and text already read by an agent are unaffected.
 
 ### Engine selection
+
+During live recording, press `a` to switch audio inputs and start a new session with the same engine and language. The footer shows the current input after the daemon confirms the change. While paused, press `p` to resume before switching. With Deepgram, review the new inputs and press uppercase `Y` to confirm or Esc to cancel.
 
 Press `e` for a side-by-side view of the current choices. Move between columns with ← and → or Tab. Use ↑ and ↓ to choose an option. Enter applies all changes in one reconfiguration and starts a new session. Esc cancels without changing capture. Applying an unchanged selection leaves the session intact.
 

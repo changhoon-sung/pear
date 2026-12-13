@@ -154,3 +154,58 @@ func TestEngineConsentDoesNotSurviveDisconnect(t *testing.T) {
 		t.Fatal("disconnect should dismiss the picker")
 	}
 }
+
+func TestAudioShortcutSwitchesOnAcknowledgement(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		response, _ := json.Marshal(daemon.Response{OK: true, Recording: daemon.BoolPtr(true), Status: "recording",
+			SessionID: "next", RecognitionModel: "local", LowLatencyTranscription: daemon.BoolPtr(true),
+			Locale: "ko-KR", SystemAudio: daemon.BoolPtr(!enabled)})
+		m, received, cleanup := modelWithCommandCapture(t, string(response)+"\n")
+		defer cleanup()
+		m.recording, m.engineStatus, m.sessionID = true, StatusRecording, "current"
+		m.lowLatencySupported, m.lowLatencyTranscription, m.locale, m.systemAudio = true, true, "ko-KR", enabled
+		m, cmd := pickerKey(m, engineKey("a"))
+		if cmd == nil || !m.modePending || m.systemAudio != enabled {
+			t.Fatal("toggle must wait for daemon")
+		}
+		if _, again := pickerKey(m, engineKey("a")); again != nil {
+			t.Fatal("duplicate request while switching")
+		}
+		m, _ = applyUpdate(m, cmd())
+		var req daemon.Command
+		if err := json.Unmarshal(<-received, &req); err != nil {
+			t.Fatal(err)
+		}
+		if req.Cmd != "reconfigure" || req.SystemAudio == nil || *req.SystemAudio == enabled || req.RecognitionModel != "local" ||
+			req.LowLatencyTranscription == nil || !*req.LowLatencyTranscription || req.Locale != "" {
+			t.Fatalf("wrong request: %+v", req)
+		}
+		if m.systemAudio == enabled || m.modePending || m.locale != "ko-KR" || m.sessionID != "next" || len(m.entries) != 1 || !m.entries[0].IsBoundary {
+			t.Fatal("missing confirmed input or session boundary")
+		}
+		m, _ = pickerKey(m, engineKey("e"))
+		if m.enginePicker.draft.system != m.systemAudio {
+			t.Fatal("engine selection out of sync")
+		}
+	}
+}
+
+func TestAudioShortcutKeepsCloudConsent(t *testing.T) {
+	m := pickerModel()
+	m.recognitionModel = "nova-3"
+	prompt, cmd := pickerKey(m, engineKey("a"))
+	if cmd != nil || !prompt.enginePicker.confirming || !strings.Contains(prompt.View(), "system audio") {
+		t.Fatal("no explicit confirmation for added audio")
+	}
+	cancelled, cmd := pickerKey(prompt, tea.KeyMsg{Type: tea.KeyEsc})
+	if cmd != nil || cancelled.enginePicker.open || cancelled.systemAudio {
+		t.Fatal("cancel should leave the live input unchanged")
+	}
+	var req daemon.Command
+	if err := json.Unmarshal(captureCommand(t, prompt, engineKey("Y")), &req); err != nil {
+		t.Fatal(err)
+	}
+	if req.RecognitionModel != "nova-3" || req.SystemAudio == nil || !*req.SystemAudio {
+		t.Fatalf("cloud setting lost: %+v", req)
+	}
+}

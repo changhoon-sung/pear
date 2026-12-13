@@ -17,6 +17,7 @@ const (
 	KeyPause        = "p"
 	KeyDiscard      = "d"
 	KeyEngine       = "e"
+	KeyAudio        = "a"
 	KeyErrorHistory = "E"
 	KeyEsc          = "esc"
 	KeyHealthPulse  = "h"

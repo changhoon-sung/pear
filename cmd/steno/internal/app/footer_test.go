@@ -26,6 +26,13 @@ func TestLiveFooterIsOneLineWithOnlyPrimaryShortcuts(t *testing.T) {
 			if strings.Contains(footer, "\n") || !strings.Contains(footer, "? Help") {
 				t.Fatalf("invalid one-line footer at %d: %q", width, footer)
 			}
+			input := "a Mic"
+			if enabled {
+				input = "a Mic+Sys"
+			}
+			if width >= 32 && (!strings.Contains(footer, input) || strings.Contains(footer, "Mic+Sys") != enabled) {
+				t.Errorf("%d: wrong input in footer: %s", width, footer)
+			}
 			if width >= 64 {
 				for _, item := range []string{"/ Archive", "p Pause", "e Engine", "d Discard", "q Quit", "? Help"} {
 					if strings.Count(footer, item) != 1 {
@@ -92,7 +99,7 @@ func TestShortcutHelpTogglesAndScrolls(t *testing.T) {
 		t.Fatal("help must not send commands")
 	}
 	help := ansi.Strip(m.View())
-	for _, item := range []string{"Shortcuts", "New session", "Errors", "Health", "dups", "j/k", "↑↓", "Esc"} {
+	for _, item := range []string{"Shortcuts", "Mic+Sys", "New session", "Errors", "Health", "dups", "j/k", "↑↓", "Esc"} {
 		if !strings.Contains(help, item) {
 			t.Errorf("missing %q in help: %s", item, help)
 		}

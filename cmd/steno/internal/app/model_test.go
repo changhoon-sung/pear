@@ -1526,28 +1526,19 @@ func TestDeviceToggleKeybindRemoved(t *testing.T) {
 	}
 }
 
-// TestSystemAudioToggleKeybindRemoved confirms the a / A keypresses no
-// longer mutate `m.systemAudio`. The keybind only flipped a local bool
-// and never sent a daemon command, so the displayed audio mode drifted
-// from the daemon's actual capture configuration.
-func TestSystemAudioToggleKeybindRemoved(t *testing.T) {
-	m := New()
-	m.connected = true
-	m.systemAudio = false
-	m.width, m.height = 80, 24
-
-	// Press 'a' — should be a no-op (binding removed).
-	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'a'}})
-	got := updated.(Model)
-	if got.systemAudio {
-		t.Errorf("systemAudio flipped to true after 'a' press; binding should be removed")
+func TestAudioShortcutDoesNotResumeOrReconfigureDisconnected(t *testing.T) {
+	m := pickerModel()
+	m.engineStatus, m.recording = StatusPaused, false
+	next, cmd := pickerKey(m, engineKey("a"))
+	if cmd == nil || next.modePending {
+		t.Fatal("expected a pause hint only")
 	}
-
-	// Press 'A' — also a no-op.
-	updated, _ = got.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'A'}})
-	got2 := updated.(Model)
-	if got2.systemAudio {
-		t.Errorf("systemAudio flipped to true after 'A' press; binding should be removed")
+	if _, ok := cmd().(PauseHintMsg); !ok {
+		t.Fatal("attempted to reconfigure while paused")
+	}
+	m.connected, m.client = false, nil
+	if _, cmd := pickerKey(m, engineKey("a")); cmd != nil {
+		t.Fatal("sent command while disconnected")
 	}
 }
 

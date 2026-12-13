@@ -26,6 +26,7 @@ type engineSettings struct {
 
 type enginePicker struct {
 	open, confirming bool
+	fromAudioKey     bool
 	column           int
 	draft            engineSettings
 }
@@ -39,7 +40,7 @@ func (m Model) handleEngineKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	p := &m.enginePicker
 	k := key.String()
 	if k == KeyEsc || k == KeyEngine {
-		if p.confirming && k == KeyEsc {
+		if p.confirming && k == KeyEsc && !p.fromAudioKey {
 			p.confirming = false
 		} else {
 			*p = enginePicker{}
@@ -89,8 +90,6 @@ func (m Model) handleEngineKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		if p.draft == current && m.recording {
 			*p = enginePicker{}
-		} else if p.draft.cloud {
-			p.confirming = true
 		} else {
 			return m.applyEngine()
 		}
@@ -100,6 +99,11 @@ func (m Model) handleEngineKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 func (m Model) applyEngine() (tea.Model, tea.Cmd) {
 	draft := m.enginePicker.draft
+	// Both the picker and the audio shortcut must confirm cloud inputs.
+	if draft.cloud && !m.enginePicker.confirming {
+		m.enginePicker.confirming = true
+		return m, nil
+	}
 	req := daemon.Command{Cmd: "reconfigure", SystemAudio: daemon.BoolPtr(draft.system), RecognitionModel: "local"}
 	if draft.cloud {
 		req.RecognitionModel = "nova-3"
@@ -159,7 +163,11 @@ func (m Model) renderEnginePicker() string {
 			source = "microphone and system audio"
 		}
 		body := "Send " + source + " to Deepgram Nova-3? A new session starts. Charges may apply."
-		return strings.Join([]string{ui.TitleStyle.Render("Deepgram Nova-3"), ansi.Wrap(body, width, ""), renderShortcuts("   ", shortcut{"Y", "Send"}, shortcut{"Esc", "Back"})}, "\n")
+		back := "Back"
+		if p.fromAudioKey {
+			back = "Cancel"
+		}
+		return strings.Join([]string{ui.TitleStyle.Render("Deepgram Nova-3"), ansi.Wrap(body, width, ""), renderShortcuts("   ", shortcut{"Y", "Send"}, shortcut{"Esc", back})}, "\n")
 	}
 	// Keep all four columns together when their longest labels fit.
 	perRow := engineColumns

@@ -1700,6 +1700,20 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.enginePicker = enginePicker{open: true, draft: m.currentEngine()}
 		}
 		return m, nil
+	case KeyAudio:
+		if !m.connected || m.client == nil || m.modePending {
+			return m, nil
+		}
+		if m.engineStatus == StatusPaused {
+			return m, func() tea.Msg { return PauseHintMsg{} }
+		}
+		if !m.recording || m.engineStatus != StatusRecording {
+			return m, nil
+		}
+		draft := m.currentEngine()
+		draft.system = !draft.system
+		m.enginePicker = enginePicker{open: true, fromAudioKey: true, draft: draft}
+		return m.applyEngine()
 	case KeyNewSession:
 		// U9: Shift+N = atomic session demarcate, never start/stop.
 		if !m.connected || m.client == nil {
