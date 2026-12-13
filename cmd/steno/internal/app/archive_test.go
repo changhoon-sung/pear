@@ -197,3 +197,65 @@ func TestFinderUsesSessionFromListAndReader(t *testing.T) {
 		}
 	}
 }
+
+func TestTranscriptCopyShortcut(t *testing.T) {
+	m := New()
+	m.width, m.height = 72, 12
+	m.connected, m.client, m.engineStatus = true, &daemon.Client{}, StatusRecording
+	key := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'c'}}
+	next, _ := m.Update(key)
+	if !next.(Model).confirmCloud {
+		t.Fatal("live c should still ask before using cloud recognition")
+	}
+
+	r := &transcriptReader{}
+	m.archive = archiveView{open: true, reader: r, rows: []db.Passage{{SessionID: "test"}}}
+	next, cmd := m.Update(key)
+	if cmd != nil || !strings.Contains(next.(Model).View(), "No transcript to copy") {
+		t.Fatal("empty session should leave clipboard alone")
+	}
+
+	r.versions = []db.TranscriptVersion{{Model: "live", Rows: []db.Passage{{Text: "Hello", Source: "microphone"}}}}
+	r.layout(m.width, m.height)
+	next, cmd = m.Update(key)
+	got := next.(Model)
+	if cmd == nil || got.confirmCloud || got.archive.job == nil || !strings.Contains(got.View(), "c Copy all") {
+		t.Fatal("reader c must copy instead of switching recognition")
+	}
+}
+
+func TestCopyFullTranscriptUsesSelectedVersionWithoutWrapping(t *testing.T) {
+	at := time.Date(2026, 12, 12, 9, 7, 30, 0, time.Local)
+	first := strings.Repeat("한글과 English ", 20) + "last word."
+	r := &transcriptReader{versions: []db.TranscriptVersion{
+		{Model: "live", Rows: []db.Passage{{Text: "not selected"}}},
+		{Model: "local", Rows: []db.Passage{
+			{CapturedAt: at, Text: first, Source: "microphone", Speaker: "one"},
+			{CapturedAt: at.Add(time.Second), Text: "Next sentence.", Source: "microphone", Speaker: "one"},
+			{CapturedAt: at.Add(2 * time.Second), Text: "끝.", Source: "systemAudio", Speaker: "two"},
+		}},
+	}}
+	m := New()
+	m.width, m.height = 36, 12
+	m.archive = archiveView{open: true, reader: r, rows: []db.Passage{{SessionID: "session"}}}
+	next, _ := m.transcriptKey("v")
+	m = next.(Model)
+	r.scroll(len(r.lines), m.height)
+	top := r.top
+	if top == 0 {
+		t.Fatal("test needs text above the visible area")
+	}
+	var copied string
+	next, cmd := m.copyTranscript(func(text string) error { copied = text; return nil })
+	next, _ = next.(Model).Update(cmd())
+	m = next.(Model)
+	want := "[09:07:30] Speaker 1 · Mic\n" + first + " Next sentence.\n\n[09:07:32] Speaker 2 · System\n끝."
+	if copied != want || r.top != top || m.archive.job != nil || !strings.Contains(m.View(), "copied to clipboard") {
+		t.Fatalf("copy lost text, formatting, scroll position or feedback: %q", copied)
+	}
+	next, cmd = m.copyTranscript(func(string) error { return fmt.Errorf("clipboard unavailable") })
+	next, _ = next.(Model).Update(cmd())
+	if got := next.(Model); got.archive.job != nil || !strings.Contains(got.View(), "Could not copy transcript") {
+		t.Fatal("failed copy should be reported and allow retry")
+	}
+}

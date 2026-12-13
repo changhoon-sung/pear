@@ -1,7 +1,9 @@
 package app
 
 import (
+	"context"
 	"fmt"
+	"os/exec"
 	"strings"
 	"time"
 
@@ -17,6 +19,7 @@ type transcriptReader struct {
 	versions   []db.TranscriptVersion
 	index, top int
 	lines      []string
+	plainText  string
 	anchor     string
 }
 
@@ -51,12 +54,14 @@ func readerHeight(height int) int { return max(1, height-7) }
 func (r *transcriptReader) layout(width, height int) {
 	oldLength := len(r.lines)
 	r.lines = nil
+	r.plainText = ""
 	if len(r.versions) == 0 {
 		r.top = 0
 		return
 	}
 	rows := r.versions[r.index].Rows
 	labels := map[string]int{}
+	var plain strings.Builder
 	bodyWidth := max(2, min(100, width-4))
 	for i := 0; i < len(rows); {
 		p := rows[i]
@@ -92,13 +97,22 @@ func (r *transcriptReader) layout(width, height int) {
 			}
 			label = fmt.Sprintf("Speaker %d · %s", labels[p.Speaker], label)
 		}
-		r.lines = append(r.lines, "  "+ui.TimestampStyle.Render(p.CapturedAt.Local().Format("15:04:05"))+"  "+style.Render(label))
+		stamp := p.CapturedAt.Local().Format("15:04:05")
+		r.lines = append(r.lines, "  "+ui.TimestampStyle.Render(stamp)+"  "+style.Render(label))
 		text := strings.Join(strings.Fields(strings.Join(words, " ")), " ")
+		// Keep the whole paragraph before terminal wrapping or styling.
+		if text != "" {
+			if plain.Len() > 0 {
+				plain.WriteString("\n\n")
+			}
+			fmt.Fprintf(&plain, "[%s] %s\n%s", stamp, label, text)
+		}
 		for _, line := range strings.Split(ansi.Wrap(text, bodyWidth, ""), "\n") {
 			r.lines = append(r.lines, "  "+line)
 		}
 		i = end
 	}
+	r.plainText = plain.String()
 	if oldLength > 0 && r.anchor == "" {
 		r.top = r.top * len(r.lines) / oldLength
 	}
@@ -108,6 +122,32 @@ func (r *transcriptReader) layout(width, height int) {
 
 func (r *transcriptReader) scroll(delta, height int) {
 	r.top = max(0, min(r.top+delta, len(r.lines)-readerHeight(height)))
+}
+
+func writeClipboard(text string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "/usr/bin/pbcopy")
+	cmd.Env = append(cmd.Environ(), "LC_ALL=en_US.UTF-8")
+	cmd.Stdin = strings.NewReader(text)
+	return cmd.Run()
+}
+
+func (m Model) copyTranscript(write func(string) error) (tea.Model, tea.Cmd) {
+	text := m.archive.reader.plainText
+	if text == "" {
+		m.archive.notice = "No transcript to copy."
+		return m, nil
+	}
+	job := &archiveJob{}
+	m.archive.job = job
+	m.archive.notice = "Copying transcript…"
+	return m, func() tea.Msg {
+		if err := write(text); err != nil {
+			return archiveResult{job: job, err: fmt.Errorf("Could not copy transcript: %w", err)}
+		}
+		return archiveResult{job: job, message: "Full transcript copied to clipboard."}
+	}
 }
 
 func (m Model) transcriptKey(k string) (tea.Model, tea.Cmd) {
@@ -126,12 +166,15 @@ func (m Model) transcriptKey(k string) (tea.Model, tea.Cmd) {
 		r.top = 0
 	case "end":
 		r.scroll(len(r.lines), m.height)
+	case "c":
+		return m.copyTranscript(writeClipboard)
 	case "f":
 		return m.showRecording()
 	case "g":
 		return m.openTranscript()
 	case "v":
 		if len(r.versions) > 1 {
+			m.archive.notice = ""
 			r.index = (r.index + 1) % len(r.versions)
 			r.top = 0
 			r.layout(m.width, m.height)
@@ -165,7 +208,7 @@ func (m Model) renderTranscriptReader() string {
 	for len(lines) < 4+n {
 		lines = append(lines, "")
 	}
-	lines = append(lines, a.notice, "↑↓ scroll   ←→ page   Home/End   g refresh", "f Show in Finder   Esc back")
+	lines = append(lines, a.notice, "↑↓ scroll   ←→ page   Home/End   g refresh", "c Copy all   f Show in Finder   Esc back")
 	for i, line := range lines {
 		lines[i] = truncateToWidth(line, m.width)
 	}
