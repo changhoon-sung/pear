@@ -7,9 +7,9 @@ extension RecognitionModel: ExpressibleByArgument {}
 
 struct ArchiveCommand: ParsableCommand {
     static let configuration = CommandConfiguration(commandName: "archive",
-        abstract: "Play a passage, transcribe a completed session again, or delete it.")
+        abstract: "Show session audio in Finder, play a passage, transcribe again, or delete a session.")
 
-    enum Action: String, ExpressibleByArgument { case play, transcribe, delete }
+    enum Action: String, ExpressibleByArgument { case reveal, play, transcribe, delete }
     @Argument var action: Action
     @Argument(help: "Passage UUID for play, session UUID otherwise.") var id: String
     @Option(help: "Use local speech, or explicitly send the selected session to Deepgram with nova-3.")
@@ -30,6 +30,19 @@ struct ArchiveCommand: ParsableCommand {
                 case .delete:
                     try await archive.delete(session: uuid)
                     print("Session and audio deleted.")
+                case .reveal:
+                    let file = try await archive.recording(session: uuid)
+                    // This short-lived helper exits immediately after the command.
+                    // Wait for macOS to handle the reveal request before exiting.
+                    let reveal = Process()
+                    reveal.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+                    reveal.arguments = ["-R", file.path]
+                    try reveal.run()
+                    reveal.waitUntilExit()
+                    guard reveal.terminationStatus == 0 else {
+                        throw ValidationError("Could not show the recording in Finder.")
+                    }
+                    print("Showing saved audio in Finder.")
                 case .play:
                     for clip in try await archive.clips(for: uuid) {
                         let player = try AVAudioPlayer(data: clip.audio)

@@ -701,13 +701,23 @@ func captureCommand(t *testing.T, m Model, key tea.KeyMsg) []byte {
 	}
 }
 
-func TestSpaceSendsDemarcate(t *testing.T) {
+func TestSpaceAndLowercaseNDoNotSplitSession(t *testing.T) {
+	m := New()
+	m.connected, m.client, m.engineStatus = true, &daemon.Client{}, StatusRecording
+	for _, key := range []tea.KeyMsg{{Type: tea.KeySpace}, {Type: tea.KeyRunes, Runes: []rune{' '}}, {Type: tea.KeyRunes, Runes: []rune{'n'}}} {
+		if _, cmd := m.handleKey(key); cmd != nil {
+			t.Fatalf("unexpected command on %q", key.String())
+		}
+	}
+}
+
+func TestShiftNSendsDemarcate(t *testing.T) {
 	m := New()
 	m.connected = true
 	m.engineStatus = StatusRecording
 	m.width, m.height = 80, 24
 
-	data := captureCommand(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{' '}})
+	data := captureCommand(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'N'}})
 	if !strings.Contains(string(data), `"cmd":"demarcate"`) {
 		t.Errorf("expected demarcate cmd; got %q", string(data))
 	}
@@ -857,7 +867,7 @@ func TestHWhilePausedFlashesHint(t *testing.T) {
 
 func TestAWhilePausedFlashesHint(t *testing.T) {
 	// Toggling capture sources while paused is rejected — same UX as
-	// spacebar-demarcate: flash a hint instead of letting the daemon error.
+	// Shift+N: flash a hint instead of letting the daemon error.
 	m := New()
 	m.connected = true
 	m.engineStatus = StatusPaused
@@ -885,7 +895,7 @@ func TestPWhilePausedSendsResume(t *testing.T) {
 	}
 }
 
-func TestSpaceWhilePausedFlashesHint(t *testing.T) {
+func TestShiftNWhilePausedFlashesHint(t *testing.T) {
 	m := New()
 	m.connected = true
 	m.engineStatus = StatusPaused
@@ -894,12 +904,12 @@ func TestSpaceWhilePausedFlashesHint(t *testing.T) {
 
 	// Feed a fake client so handleKey doesn't bail on m.client == nil.
 	// We can't easily exercise the full network path; instead we just
-	// verify the command we get back. Spacebar-while-paused must NOT
+	// verify the command we get back. Shift+N while paused must NOT
 	// produce a daemon command — it must produce a PauseHintMsg.
 	// Install a non-nil client by reaching into the unexported field.
 	m.client = &daemon.Client{} // zero-value client; won't be invoked
 
-	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{' '}})
+	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'N'}})
 	got := updated.(Model)
 
 	if cmd == nil {
@@ -1406,8 +1416,8 @@ func TestFooterReflectsEngineStatus(t *testing.T) {
 	m.width, m.height = 200, 24
 
 	footer := m.renderFooter()
-	if !strings.Contains(footer, "Boundary") {
-		t.Errorf("footer missing 'Boundary'; got %q", footer)
+	if !strings.Contains(footer, "Shift+N") || !strings.Contains(footer, "New session") || strings.Contains(footer, "Space") {
+		t.Errorf("incorrect new session shortcut in footer: %q", footer)
 	}
 	if !strings.Contains(footer, "Pause 30m") {
 		t.Errorf("footer missing 'Pause 30m'; got %q", footer)
@@ -1606,7 +1616,7 @@ func TestSystemAudioToggleKeybindRemoved(t *testing.T) {
 // TestDemarcateResponseInsertsBoundaryMarker exercises Bug 2: a
 // successful DemarcateResponseMsg must insert a synthetic session-
 // boundary marker into the transcript so the user sees visible feedback
-// (a horizontal rule with timestamp) when they press space.
+// (a horizontal rule with timestamp) when they press Shift+N.
 func TestDemarcateResponseInsertsBoundaryMarker(t *testing.T) {
 	m := New()
 	m.connected = true
@@ -1645,7 +1655,7 @@ func TestDemarcateResponseInsertsBoundaryMarker(t *testing.T) {
 }
 
 // TestDemarcateResponseFailureNoMarker confirms that a failed demarcate
-// response does NOT insert a boundary marker — the spacebar press
+// response does NOT insert a boundary marker — the Shift+N shortcut
 // effectively didn't happen, so there's nothing to mark.
 func TestDemarcateResponseFailureNoMarker(t *testing.T) {
 	m := New()
@@ -1679,7 +1689,7 @@ func TestDemarcateResponseFailureNoMarker(t *testing.T) {
 
 // TestDemarcateResponseMultipleMarkers confirms that rapid successive
 // demarcate responses each produce their own boundary marker (no
-// dedupe) — each spacebar press is a distinct event the user wants
+// dedupe) — each Shift+N shortcut is a distinct event the user wants
 // confirmation of.
 func TestDemarcateResponseMultipleMarkers(t *testing.T) {
 	m := New()
@@ -2026,7 +2036,7 @@ func TestSpeakerOrderResetOnSessionChangeViaStartResponse(t *testing.T) {
 }
 
 // TestSpeakerOrderResetOnSessionChangeViaDemarcate confirms the demarcate
-// handler (spacebar -> new session) also resets the speaker order.
+// handler (Shift+N -> new session) also resets the speaker order.
 func TestSpeakerOrderResetOnSessionChangeViaDemarcate(t *testing.T) {
 	m := New()
 	m.connected = true

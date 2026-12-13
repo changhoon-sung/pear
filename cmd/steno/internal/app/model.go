@@ -95,7 +95,7 @@ const (
 const firstLaunchMarkerFile = ".independent_archive_seen"
 
 // The first-launch banner can appear before the daemon reports its status.
-const firstLaunchBanner = "Audio and text stay on this Mac until you delete them. Cloud recognition requires explicit selection. Press space to mark a session boundary, p to pause for 30 min, shift-p to pause indefinitely. Press any key to dismiss."
+const firstLaunchBanner = "Audio and text stay on this Mac until you delete them. Cloud recognition requires explicit selection. Press p to pause for 30 min or Shift+P to pause indefinitely. Press any key to dismiss."
 
 // defaultPauseAutoResumeSeconds is what the TUI sends with `p` (the
 // short-press pause). 30 minutes — matches the daemon-side default in
@@ -306,7 +306,7 @@ type Model struct {
 	pendingDedup map[dedupKey]int
 
 	// Pause-hint flash (U9): "press p to resume first" shown after a
-	// spacebar press while paused. Set by the key handler, cleared by
+	// Shift+N shortcut while paused. Set by the key handler, cleared by
 	// ClearPauseHintMsg after ~2s.
 	pauseHint bool
 
@@ -724,6 +724,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
+		if m.archive.reader != nil {
+			m.archive.reader.layout(m.width, m.height)
+		}
 		return m, nil
 
 	case DaemonConnectedMsg:
@@ -1040,14 +1043,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		// Demarcate succeeded — the daemon opened a fresh active session.
 		// Insert a UI-only boundary marker into the transcript so the
-		// user gets immediate visible feedback that the spacebar press
+		// user gets immediate visible feedback that the Shift+N shortcut
 		// landed; without this the timeline silently keeps appending
 		// new segments below old ones with no perceptible boundary.
 		//
 		// The marker is purely visual: no DB row, no sequence number,
 		// no source. Inserted at the END of `m.entries` at the time of
 		// the response, since the boundary is logically at "now" when
-		// the user pressed space. Subsequent segments will append after
+		// the user pressed Shift+N. Subsequent segments will append after
 		// it normally (U10's startedAt routing keeps the chronological
 		// invariant — new segments have timestamps >= boundary time).
 		//
@@ -1642,7 +1645,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 
 	case "/":
-		m.archive = archiveView{open: true}
+		m.archive = archiveView{open: true, recordings: true}
 		return m.loadArchive(0)
 	case "c":
 		if m.client == nil || !m.connected || m.modePending || m.pendingLanguage != "" || m.engineStatus == StatusPaused {
@@ -1654,8 +1657,8 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		m.confirmCloud = true
 		return m, nil
-	case KeySpace:
-		// U9: spacebar = atomic session demarcate, never start/stop.
+	case KeyNewSession:
+		// U9: Shift+N = atomic session demarcate, never start/stop.
 		if !m.connected || m.client == nil {
 			return m, nil
 		}
@@ -2014,7 +2017,7 @@ func (m Model) renderStatusBar() string {
 	// AI processing spinner.
 	var processing string
 
-	// Pause hint flash (Spacebar-while-paused). Sits at the bottom of
+	// Pause hint flash (Shift+N while paused). Sits at the bottom of
 	// the status bar but rendered inline here for compactness; clears
 	// after ~2s.
 	var hint string
@@ -2500,7 +2503,7 @@ func (m Model) renderTranscriptPanel(width, height int) string {
 		// U9: always-on — no longer prompt the user to "start recording".
 		// The daemon is already capturing; this is just a cold transcript.
 		lines = append(lines, ui.DimStyle.Render("  Listening… speak to see segments here."))
-		lines = append(lines, ui.DimStyle.Render("  Press space to mark a session boundary, p to pause."))
+		lines = append(lines, ui.DimStyle.Render("  Press p to pause or / to browse sessions."))
 	} else {
 		// Build display lines from entries, wrapping long text
 		// Prefix: "  [HH:MM:SS] [MIC] " = ~22 chars visible
@@ -2648,8 +2651,8 @@ func (m Model) renderFooter() string {
 			model = " Use local"
 		}
 		parts = append(parts, ui.FooterKeyStyle.Render("c")+ui.FooterDescStyle.Render(model))
-		// U9: spacebar = demarcate, p / shift-p = pause toggles.
-		parts = append(parts, ui.FooterKeyStyle.Render("Space")+ui.FooterDescStyle.Render(" Boundary"))
+		// U9: Shift+N = demarcate, p / shift-p = pause toggles.
+		parts = append(parts, ui.FooterKeyStyle.Render("Shift+N")+ui.FooterDescStyle.Render(" New session"))
 		if m.engineStatus == StatusPaused {
 			parts = append(parts, ui.FooterKeyStyle.Render("p/P")+ui.FooterDescStyle.Render(" Resume"))
 		} else {

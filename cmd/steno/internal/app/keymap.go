@@ -3,7 +3,7 @@ package app
 // Key binding constants used in handleKey.
 //
 // In the always-on world (U9):
-//   - Space → demarcate (atomic session boundary), NOT start/stop.
+//   - N     → demarcate (atomic session boundary), NOT start/stop.
 //   - p     → toggle pause with 30-min auto-resume.
 //   - P     → toggle pause indefinite (manual resume only).
 //   - e     → toggle the error-history modal (last 10 non-transient errors).
@@ -29,16 +29,16 @@ package app
 // stop + start with the requested capture configuration and persists
 // `lastSystemAudioEnabled` so future auto-starts inherit the new value.
 const (
-	KeyQuit      = "q"
-	KeyQuitUpper = "Q"
-	KeyCtrlC     = "ctrl+c"
-	KeySpace     = " "
-	KeyTab       = "tab"
-	KeyUp        = "up"
-	KeyDown      = "down"
-	KeyJ         = "j"
-	KeyK         = "k"
-	KeyEnter     = "enter"
+	KeyQuit       = "q"
+	KeyQuitUpper  = "Q"
+	KeyCtrlC      = "ctrl+c"
+	KeyNewSession = "N"
+	KeyTab        = "tab"
+	KeyUp         = "up"
+	KeyDown       = "down"
+	KeyJ          = "j"
+	KeyK          = "k"
+	KeyEnter      = "enter"
 	// U9 keybinds.
 	KeyPause           = "p"
 	KeyPauseIndefinite = "P"

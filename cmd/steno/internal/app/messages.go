@@ -143,7 +143,7 @@ type DemarcateResponseMsg struct {
 }
 
 // PauseHintMsg flashes a "press p to resume first" hint at the bottom of
-// the status bar when the user presses spacebar while paused. Cleared
+// the status bar when the user presses Shift+N while paused. Cleared
 // after ~2s by ClearPauseHintMsg.
 type PauseHintMsg struct{}
 

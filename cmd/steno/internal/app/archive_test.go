@@ -1,10 +1,16 @@
 package app
 
 import (
+	"database/sql"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/jwulff/steno/internal/daemon"
 	"github.com/jwulff/steno/internal/db"
 )
@@ -74,5 +80,120 @@ func TestArchiveCanReadLongPassagesAndRemoveDeletedText(t *testing.T) {
 	next, _ := m.archiveResult(archiveResult{deleted: "old"})
 	if entries := next.(Model).entries; len(entries) != 1 || entries[0].Text != "keep" {
 		t.Fatalf("after deletion: %v", entries)
+	}
+}
+
+func TestArchiveStartsWithSessions(t *testing.T) {
+	m := New()
+	m.width, m.height = 90, 24
+	next, _ := m.handleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'/'}})
+	m = next.(Model)
+	if !m.archive.recordings || !strings.Contains(m.View(), "Sessions") {
+		t.Fatal("archive must open on sessions")
+	}
+}
+
+func TestEnterReadsWholeSessionAndReturnsToSelection(t *testing.T) {
+	raw, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	_, err = raw.Exec(`
+		CREATE TABLE segments(id TEXT,text TEXT,source TEXT,speaker_id TEXT,captured_at REAL,sequenceNumber INTEGER,sessionId TEXT,duplicate_of TEXT);
+		CREATE TABLE audio_chunks(id INTEGER PRIMARY KEY,source TEXT,captured_at REAL,session_id TEXT);
+		CREATE TABLE archive_passages(id TEXT,chunk_id INTEGER,offset REAL,model TEXT,created_at REAL,text TEXT);
+		WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i<80)
+		INSERT INTO segments SELECT 'seg-'||i, 'word-'||i, 'microphone', 'a', i, i, 'target', NULL FROM seq;
+		INSERT INTO segments VALUES('last','last sentence','systemAudio','b',90,81,'target',NULL);
+		INSERT INTO segments VALUES('x','outside','systemAudio','b',90,81,'other',NULL);
+		INSERT INTO archive_passages VALUES('alt',1,0,'local',130,'different version');
+		INSERT INTO audio_chunks VALUES(1,'systemAudio',2,'target');`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := New()
+	m.store = db.NewStore(raw)
+	m.width, m.height = 65, 15
+	m.archive = archiveView{open: true, recordings: true, selected: 1, offset: 50, query: "from:2020-01-01", rows: []db.Passage{{SessionID: "other"}, {SessionID: "target", Info: &db.SessionInfo{Status: "completed"}}}}
+	press := func(key tea.KeyMsg) {
+		t.Helper()
+		next, cmd := m.Update(key)
+		m = next.(Model)
+		if cmd != nil {
+			next, _ = m.Update(cmd())
+			m = next.(Model)
+		}
+	}
+	press(tea.KeyMsg{Type: tea.KeyEnter})
+	view := m.View()
+	if !strings.Contains(view, "word-1 word-2") || !strings.Contains(view, "Speaker 1") || strings.Contains(view, "different version") {
+		t.Fatalf("first screen: %s", view)
+	}
+	if m.archive.reader == nil || len(m.archive.reader.versions[0].Rows) != 81 {
+		t.Fatal("session truncated or another session included")
+	}
+	press(tea.KeyMsg{Type: tea.KeyEnd})
+	if !strings.Contains(m.View(), "last sentence") || !strings.Contains(m.View(), "Speaker 2") {
+		t.Fatal("last screen missing")
+	}
+	press(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'v'}})
+	if !strings.Contains(m.View(), "different version") || strings.Contains(m.View(), "word-1") {
+		t.Fatal("transcription revisions mixed")
+	}
+	press(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'f'}})
+	if !strings.Contains(m.View(), "No saved audio") {
+		t.Fatal("missing audio not explained")
+	}
+	press(tea.KeyMsg{Type: tea.KeyEsc})
+	if !m.archive.open || m.archive.reader != nil || m.archive.selected != 1 || m.archive.offset != 50 || m.archive.query != "from:2020-01-01" {
+		t.Fatal("lost original list or selection")
+	}
+}
+
+func TestTranscriptReaderReflowAndAnchor(t *testing.T) {
+	version := db.TranscriptVersion{Model: "live"}
+	for i := 0; i < 85; i++ {
+		version.Rows = append(version.Rows, db.Passage{ID: fmt.Sprint(i), CapturedAt: time.Unix(int64(i)*20, 0), Text: fmt.Sprintf("word-%d %s", i, strings.Repeat("회의자료", 15))})
+	}
+	r := &transcriptReader{versions: []db.TranscriptVersion{version}, anchor: "67"}
+	r.layout(60, 22)
+	if !strings.Contains(r.lines[r.top+1], "word-67") {
+		t.Fatal("search match was not visible")
+	}
+	r.layout(36, 20)
+	for _, line := range r.lines {
+		if lipgloss.Width(line) > 36 {
+			t.Fatalf("line overflows: %q", line)
+		}
+	}
+	if !strings.Contains(strings.Join(r.lines, ""), "word-84") {
+		t.Fatal("missing tail after resize")
+	}
+}
+
+func TestFinderUsesSessionFromListAndReader(t *testing.T) {
+	mock := filepath.Join(t.TempDir(), "pear-daemon")
+	if err := os.WriteFile(mock, []byte("#!/bin/sh\nprintf '%s' \"$*\"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PEAR_DAEMON_PATH", mock)
+	t.Setenv("PEAR_DB", "")
+	m := New()
+	m.archive = archiveView{open: true, recordings: true, rows: []db.Passage{{SessionID: "selected", ID: "passage", Info: &db.SessionInfo{Audio: true}}}}
+	for _, reader := range []*transcriptReader{nil, {}} {
+		m.archive.reader = reader
+		next, cmd := m.handleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'f'}})
+		if cmd == nil {
+			t.Fatal("missing Finder action")
+		}
+		result := cmd().(archiveResult)
+		if result.err != nil || result.message != "archive reveal selected" || result.reload {
+			t.Fatalf("command: %+v", result)
+		}
+		next, _ = next.(Model).Update(result)
+		if next.(Model).archive.reader != reader {
+			t.Fatal("lost current screen")
+		}
 	}
 }

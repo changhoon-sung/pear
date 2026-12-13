@@ -12,14 +12,22 @@ type ArchiveFilter struct {
 	Recordings                      bool
 }
 
+type SessionInfo struct {
+	Status  string
+	EndedAt *time.Time
+	Count   int
+	Audio   bool
+}
+
 type Passage struct {
-	ID         string    `json:"id"`
-	SessionID  string    `json:"session_id"`
-	CapturedAt time.Time `json:"captured_at"`
-	Text       string    `json:"text"`
-	Source     string    `json:"source"`
-	Speaker    string    `json:"speaker_id,omitempty"`
-	Model      string    `json:"model"`
+	Info       *SessionInfo `json:"-"`
+	ID         string       `json:"id"`
+	SessionID  string       `json:"session_id"`
+	CapturedAt time.Time    `json:"captured_at"`
+	Text       string       `json:"text"`
+	Source     string       `json:"source"`
+	Speaker    string       `json:"speaker_id,omitempty"`
+	Model      string       `json:"model"`
 }
 
 // Filter on capture time. Recognition, diarization and re-transcription can
@@ -45,8 +53,13 @@ func (s *Store) Archive(f ArchiveFilter, limit, offset int) ([]Passage, error) {
 			return nil, fmt.Errorf("use Tab to search passages by speaker or input")
 		}
 		// Audio-only sessions must be reachable even when no final exists.
-		query = `SELECT '' AS id,id AS sessionId,startedAt AS captured_at,COALESCE(title,status) AS text,
-                '' AS source,NULL AS speaker_id,'session' AS model FROM sessions WHERE 1`
+		query = `SELECT '' AS id,s.id AS sessionId,s.startedAt AS captured_at,COALESCE(NULLIF(s.title,''),
+                (SELECT substr(text,1,160) FROM segments WHERE sessionId=s.id AND duplicate_of IS NULL
+                 ORDER BY captured_at,sequenceNumber LIMIT 1),s.status) AS text,
+                '' AS source,NULL AS speaker_id,'session' AS model,s.status,s.endedAt,
+                (SELECT count(*) FROM segments WHERE sessionId=s.id AND duplicate_of IS NULL),
+                EXISTS(SELECT 1 FROM audio_chunks WHERE session_id=s.id)
+                FROM sessions s WHERE 1`
 	}
 	var args []any
 	add := func(condition string, value any) {
@@ -63,7 +76,12 @@ func (s *Store) Archive(f ArchiveFilter, limit, offset int) ([]Passage, error) {
 		add("source=?", f.Source)
 	}
 	if q := strings.TrimSpace(f.Query); q != "" {
-		add("instr(lower(text),lower(?))>0", q)
+		if f.Recordings {
+			query += " AND (instr(lower(text),lower(?))>0 OR instr(lower(s.status),lower(?))>0)"
+			args = append(args, q, q)
+		} else {
+			add("instr(lower(text),lower(?))>0", q)
+		}
 	}
 	if !f.From.IsZero() {
 		add("captured_at>=?", float64(f.From.UnixMicro())/1e6)
@@ -81,14 +99,69 @@ func (s *Store) Archive(f ArchiveFilter, limit, offset int) ([]Passage, error) {
 		var p Passage
 		var at float64
 		var speaker *string
-		if err := rows.Scan(&p.ID, &p.SessionID, &at, &p.Text, &p.Source, &speaker, &p.Model); err != nil {
+		fields := []any{&p.ID, &p.SessionID, &at, &p.Text, &p.Source, &speaker, &p.Model}
+		var end *float64
+		if f.Recordings {
+			p.Info = &SessionInfo{}
+			fields = append(fields, &p.Info.Status, &end, &p.Info.Count, &p.Info.Audio)
+		}
+		if err := rows.Scan(fields...); err != nil {
 			return nil, err
 		}
 		p.CapturedAt = timeFromUnix(at)
+		if end != nil {
+			t := timeFromUnix(*end)
+			p.Info.EndedAt = &t
+		}
 		if speaker != nil {
 			p.Speaker = *speaker
 		}
 		hits = append(hits, p)
 	}
 	return hits, rows.Err()
+}
+
+// Keep the original and each later transcription separate. A re-transcription
+// writes every passage from a single run with one shared creation timestamp.
+type TranscriptVersion struct {
+	Model     string
+	CreatedAt time.Time
+	Rows      []Passage
+}
+
+func (s *Store) SessionTranscript(sessionID string) ([]TranscriptVersion, error) {
+	rows, err := s.db.Query(`
+	    SELECT id,text,source,speaker_id,captured_at,model,revision FROM (
+	        SELECT id,text,source,COALESCE(speaker_id,'') AS speaker_id,captured_at,
+	               'live' AS model,NULL AS revision,sequenceNumber AS ordinal
+	        FROM segments WHERE sessionId=? AND duplicate_of IS NULL
+	        UNION ALL
+	        SELECT p.id,p.text,c.source,'',c.captured_at+p.offset,p.model,p.created_at,p.rowid
+	        FROM audio_chunks c JOIN archive_passages p ON p.chunk_id=c.id
+	        WHERE c.session_id=?
+	    ) ORDER BY revision IS NOT NULL,revision DESC,captured_at,ordinal`, sessionID, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var versions []TranscriptVersion
+	for rows.Next() {
+		p := Passage{SessionID: sessionID}
+		var at float64
+		var revision *float64
+		if err := rows.Scan(&p.ID, &p.Text, &p.Source, &p.Speaker, &at, &p.Model, &revision); err != nil {
+			return nil, err
+		}
+		p.CapturedAt = timeFromUnix(at)
+		var created time.Time
+		if revision != nil {
+			created = timeFromUnix(*revision)
+		}
+		if len(versions) == 0 || versions[len(versions)-1].CreatedAt != created {
+			versions = append(versions, TranscriptVersion{Model: p.Model, CreatedAt: created})
+		}
+		v := &versions[len(versions)-1]
+		v.Rows = append(v.Rows, p)
+	}
+	return versions, rows.Err()
 }

@@ -38,7 +38,7 @@ Run `~/.local/bin/pear` to start the terminal UI and recording. Allow microphone
 
 | Key | Action |
 | --- | --- |
-| Space | Begin another session while capture continues |
+| Shift+N | Begin another session while capture continues |
 | p / P | Pause for 30 minutes or indefinitely. Press again to resume |
 | a | Toggle system audio |
 | l | Choose English or Korean |
@@ -60,7 +60,14 @@ Press `c`, then uppercase `Y` to send the enabled live inputs to Deepgram. The h
 
 ## Personal archive
 
-Press `/` to browse passages and `/` again to edit the search. Use literal words and any combination of filters. For example, this finds system audio containing “budget” on one local day.
+Press `/` to see sessions, newest first. The list shows the start time, duration, audio availability, segment count and title or opening words. Use ↑ and ↓ to select a session and ← and → to change pages. Press Enter to read the complete transcript in chronological order. Consecutive passages from the same speaker and source form paragraphs.
+
+- Use ↑ and ↓ or `j` and `k` to scroll. Use ← and →, Page Up and Page Down, or Space to page through the text. Home and End jump to the first and last page.
+- Press `v` to cycle through the original and any saved re-transcriptions. Press `g` to refresh. Esc returns to the previous list and selection.
+- Press `f` in the list or transcript to show the session recording in Finder. Pear mixes the available microphone and system audio into one time-aligned M4A on this Mac. The original tracks remain in SQLite. The first export may take a while. Later requests reuse the file until another block is saved. For an active session this includes only saved blocks. Sessions imported without audio have no file to reveal.
+- The generated file lives under `~/Library/Caches/Pear/Recordings/<session ID>/`. Copy it elsewhere to keep it independently. Pear can regenerate the cache and removes its generated recording when you delete the session.
+
+Press `/` in the list to search sessions by date, session ID, title, opening words or status. Tab switches to passage search across all sessions. Press Enter on a passage to read the conversation around the match. To find the word “budget” in system audio on a particular day, use the following query in the passage list.
 
 ```text
 budget from:2026-12-11 until:2026-12-12 source:sys
@@ -68,8 +75,6 @@ budget from:2026-12-11 until:2026-12-12 source:sys
 
 Time bounds include the start and exclude the end. Use local dates, local times such as `2026-12-11T09:30`, or RFC 3339. The filters `session:ID` and `speaker:ID` accept ID prefixes from the selected row. Speaker IDs appear when diarization is available. Use `source:mic` or `source:sys` to select an input.
 
-- Use ↑ and ↓ to select, ← and → to page, and Enter to play the matching audio. Esc cancels playback or closes the view. Use `g` to refresh.
-- Tab switches to sessions, including recordings without recognized words. Enter opens a session. In this list, search by date, session ID, title or status.
 - On a completed session, `r` transcribes both available tracks locally. Uppercase `C` followed by typing `SEND` and Enter uploads the entire selected session to [Deepgram](https://developers.deepgram.com/reference/speech-to-text/listen-pre-recorded) for one transcription. Both actions preserve the original and add searchable passages outside the live feed. Each block is transcribed separately, so words near a block boundary may lose context.
 - Uppercase `D` followed by typing `DELETE` and Enter permanently removes that session, its passages and both tracks from the database. Active sessions and the current pause marker are protected. SQLite may reuse the freed space without shrinking the file.
 

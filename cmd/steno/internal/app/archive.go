@@ -18,6 +18,7 @@ import (
 const archivePageSize = 50
 
 type archiveView struct {
+	reader                          *transcriptReader
 	open, editing, recordings, more bool
 	query, input, confirm, notice   string
 	rows                            []db.Passage
@@ -26,6 +27,7 @@ type archiveView struct {
 }
 type archiveJob struct{ cancel context.CancelFunc }
 type archiveResult struct {
+	reader  *transcriptReader
 	job     *archiveJob
 	rows    []db.Passage
 	message string
@@ -116,6 +118,10 @@ func (m Model) archiveResult(r archiveResult) (tea.Model, tea.Cmd) {
 		a.notice = r.err.Error()
 		return m, nil
 	}
+	if r.reader != nil {
+		r.reader.layout(m.width, m.height)
+		a.reader = r.reader
+	}
 	if r.deleted != "" {
 		m.entries = slices.DeleteFunc(m.entries, func(e TranscriptEntry) bool { return e.SessionID == r.deleted })
 	}
@@ -130,11 +136,27 @@ func (m Model) archiveResult(r archiveResult) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+func (m Model) showRecording() (tea.Model, tea.Cmd) {
+	a := &m.archive
+	if len(a.rows) == 0 {
+		return m, nil
+	}
+	p := a.rows[a.selected]
+	if p.Info != nil && !p.Info.Audio && p.Info.Status != "active" {
+		a.notice = "No saved audio for this session."
+		return m, nil
+	}
+	return m.archiveCommand("reveal", p.SessionID)
+}
+
 func (m Model) archiveCommand(action string, args ...string) (tea.Model, tea.Cmd) {
 	ctx, cancel := context.WithCancel(context.Background())
 	job := &archiveJob{cancel: cancel}
 	m.archive.job = job
 	m.archive.notice = action + " in progress · Esc cancels"
+	if action == "reveal" {
+		m.archive.notice = "Preparing recording for Finder…   Esc cancels"
+	}
 	return m, func() tea.Msg {
 		defer cancel()
 		binary, err := daemon.FindBinary()
@@ -145,7 +167,18 @@ func (m Model) archiveCommand(action string, args ...string) (tea.Model, tea.Cmd
 		if path := os.Getenv("PEAR_DB"); path != "" {
 			argv = append(argv, "--db-path", path)
 		}
-		out, err := exec.CommandContext(ctx, binary, argv...).CombinedOutput()
+		cmd := exec.CommandContext(ctx, binary, argv...)
+		if action == "reveal" {
+			// Esc can kill the helper before its Swift defer runs. Keep the
+			// intermediate audio in a directory also owned by this caller.
+			temp, err := os.MkdirTemp("", "pear-export-")
+			if err != nil {
+				return archiveResult{job: job, err: err}
+			}
+			defer os.RemoveAll(temp)
+			cmd.Env = append(os.Environ(), "TMPDIR="+temp)
+		}
+		out, err := cmd.CombinedOutput()
 		message := strings.TrimSpace(string(out))
 		if ctx.Err() != nil {
 			return archiveResult{job: job, message: "Cancelled"}
@@ -153,7 +186,7 @@ func (m Model) archiveCommand(action string, args ...string) (tea.Model, tea.Cmd
 		if err != nil && message != "" {
 			err = fmt.Errorf("%s", message)
 		}
-		result := archiveResult{job: job, message: message, reload: action != "play", err: err}
+		result := archiveResult{job: job, message: message, reload: action != "reveal", err: err}
 		if action == "delete" && err == nil {
 			result.deleted = args[0]
 		}
@@ -192,6 +225,10 @@ func (m Model) archiveKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			a.editing, a.confirm, a.input = false, "", ""
 		case a.job != nil && a.job.cancel != nil:
 			a.job.cancel()
+		case a.reader != nil:
+			a.reader = nil
+			a.job = nil
+			a.notice = ""
 		default:
 			m.archive = archiveView{}
 		}
@@ -199,6 +236,9 @@ func (m Model) archiveKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	if a.job != nil {
 		return m, nil
+	}
+	if a.reader != nil {
+		return m.transcriptKey(k)
 	}
 	if a.editing {
 		if k == KeyEnter {
@@ -232,6 +272,8 @@ func (m Model) archiveKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch k {
 	case "/":
 		a.editing, a.input, a.notice = true, a.query, ""
+	case "f":
+		return m.showRecording()
 	case "g":
 		return m.loadArchive(0)
 	case KeyTab:
@@ -245,9 +287,11 @@ func (m Model) archiveKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			a.detailOffset = min(max(0, len(m.passageLines())-3), a.detailOffset+3)
 		}
 	case KeyUp, KeyK:
+		a.notice = ""
 		a.detailOffset = 0
 		a.selected = max(0, a.selected-1)
 	case KeyDown, KeyJ:
+		a.notice = ""
 		a.detailOffset = 0
 		if a.selected+1 < len(a.rows) {
 			a.selected++
@@ -267,12 +311,7 @@ func (m Model) archiveKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		p := a.rows[a.selected]
 		switch k {
 		case KeyEnter:
-			if a.recordings {
-				a.recordings = false
-				a.query = "session:" + p.SessionID
-				return m.loadArchive(0)
-			}
-			return m.archiveCommand("play", p.ID)
+			return m.openTranscript()
 		case "r":
 			return m.archiveCommand("transcribe", p.SessionID)
 		default:
@@ -291,9 +330,12 @@ func (m Model) passageLines() []string {
 
 func (m Model) renderArchive() string {
 	a := m.archive
-	mode, enter := "Passages", "play"
+	if a.reader != nil {
+		return m.renderTranscriptReader()
+	}
+	mode, help := "Passages", "from:YYYY-MM-DD  until:YYYY-MM-DD  session:ID  speaker:ID  source:mic|sys"
 	if a.recordings {
-		mode, enter = "Sessions", "open"
+		mode, help = "Sessions", "  Date & time       Duration   Audio     Segments   Title / first words"
 	}
 	query := a.query
 	if a.editing {
@@ -303,14 +345,31 @@ func (m Model) renderArchive() string {
 		m.renderHeader(), m.renderStatusBar(),
 		ui.PanelTitleActiveStyle.Render(fmt.Sprintf("ARCHIVE · %s · page %d", mode, 1+a.offset/archivePageSize)),
 		"/ " + query,
-		"from:YYYY-MM-DD  until:YYYY-MM-DD  session:ID  speaker:ID  source:mic|sys",
+		ui.DimStyle.Render(help),
 	}
 	if len(a.rows) > 0 {
 		n := max(1, m.height-15)
+		if a.recordings {
+			n = max(1, m.height-11)
+		}
 		start := min(max(0, a.selected-n/2), max(0, len(a.rows)-n))
 		for i := start; i < min(start+n, len(a.rows)); i++ {
 			p := a.rows[i]
 			line := fmt.Sprintf("%s  %-8s  %-8s  %-7s  %s", p.CapturedAt.Local().Format("01-02 15:04:05"), shortID(p.SessionID), shortID(p.Speaker), p.Model, strings.Join(strings.Fields(p.Source+" "+p.Text), " "))
+			if info := p.Info; info != nil {
+				duration := "—"
+				if info.EndedAt != nil {
+					seconds := max(0, int(info.EndedAt.Sub(p.CapturedAt).Seconds()))
+					duration = fmt.Sprintf("%d:%02d:%02d", seconds/3600, seconds/60%60, seconds%60)
+				} else if info.Status == "active" {
+					duration = "Live"
+				}
+				audio := "—"
+				if info.Audio {
+					audio = "M4A"
+				}
+				line = fmt.Sprintf("%s  %-9s  %-8s  %-9d  %s", p.CapturedAt.Local().Format("2006-01-02 15:04"), duration, audio, info.Count, strings.Join(strings.Fields(p.Text), " "))
+			}
 			line = truncateToWidth(line, max(1, m.width-3))
 			if i == a.selected {
 				line = ui.SelectedStyle.Render("> " + line)
@@ -320,18 +379,26 @@ func (m Model) renderArchive() string {
 			lines = append(lines, line)
 		}
 		p := a.rows[a.selected]
-		lines = append(lines, fmt.Sprintf("Session %s · %s", p.SessionID, p.CapturedAt.Local().Format(time.RFC3339)))
+		label := "Session " + p.SessionID
+		if p.Info != nil {
+			label += " · " + p.Info.Status
+		} else {
+			label += " · " + p.CapturedAt.Local().Format(time.RFC3339)
+		}
+		lines = append(lines, ui.DimStyle.Render(label))
 		if p.Speaker != "" {
 			lines = append(lines, "Speaker "+p.Speaker)
 		}
-		detail := m.passageLines()
-		first := min(a.detailOffset, max(0, len(detail)-3))
-		lines = append(lines, detail[first:min(first+3, len(detail))]...)
-		if len(detail) > 3 {
-			lines = append(lines, "[ ] scroll passage")
+		if !a.recordings {
+			detail := m.passageLines()
+			first := min(a.detailOffset, max(0, len(detail)-3))
+			lines = append(lines, detail[first:min(first+3, len(detail))]...)
+			if len(detail) > 3 {
+				lines = append(lines, "[ ] scroll passage")
+			}
 		}
 	} else if a.job == nil {
-		lines = append(lines, "No matches. Tab lists sessions, including recordings without text.")
+		lines = append(lines, "No matches. Press / to edit the search.")
 	}
 	if a.notice != "" {
 		lines = append(lines, truncateToWidth(strings.Join(strings.Fields(a.notice), " "), m.width))
@@ -342,8 +409,15 @@ func (m Model) renderArchive() string {
 	case "C":
 		lines = append(lines, "Send this entire session's audio to Deepgram Nova-3? Type SEND and Enter.", a.input+"▌")
 	default:
-		lines = append(lines, "/ search   Tab sessions/passages   ↑↓ select   ←→ page   Enter "+enter,
-			"r transcribe session locally   C cloud   D delete   g refresh   Esc back")
+		for len(lines) < m.height-3 {
+			lines = append(lines, "")
+		}
+		lines = append(lines, "Enter Full transcript   f Show in Finder   Esc back",
+			"/ search   Tab sessions/passages   ↑↓ select   ←→ page   g refresh",
+			"r transcribe locally   C cloud   D delete")
+	}
+	for i, line := range lines {
+		lines[i] = truncateToWidth(line, m.width)
 	}
 	return strings.Join(lines, "\n")
 }
