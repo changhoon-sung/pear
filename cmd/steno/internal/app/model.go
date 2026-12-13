@@ -1810,12 +1810,6 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		// pass — the keybind mutated `m.deviceIndex` / `m.deviceName` locally
 		// but never sent a daemon command, so the displayed device drifted
 		// from the active capture device. See `keymap.go` for rationale.
-		//
-		// `a` / `A` (toggle system-audio capture) was removed for the same
-		// reason: it only flipped `m.systemAudio` locally and sent no
-		// command. The daemon's capture configuration is set at startup
-		// from `StenoSettings.lastSystemAudioEnabled` and is not toggleable
-		// mid-flight. See `keymap.go` for rationale.
 	}
 
 	return m, nil
@@ -1833,7 +1827,7 @@ func (m Model) maxTranscriptScroll() int {
 		}
 		totalLines++
 	}
-	visible := m.transcriptVisibleLines()
+	visible := max(1, m.transcriptVisibleLines()-1) // exclude the TRANSCRIPT header
 	if totalLines <= visible {
 		return 0
 	}
@@ -1841,12 +1835,8 @@ func (m Model) maxTranscriptScroll() int {
 }
 
 func (m Model) transcriptVisibleLines() int {
-	if m.height == 0 {
-		return 20
-	}
-	// Reserve: header(2) + status(1) + divider(1) + divider(1) + error(1) + footer(1) + padding
-	reserved := 8
-	return max(5, m.height-reserved)
+	_, _, height := m.liveFrame()
+	return height
 }
 
 func (m Model) topicPanelWidth() int {
@@ -1879,57 +1869,52 @@ func (m Model) View() string {
 			"Press uppercase Y to send. Any other key cancels.",
 		}, "\n")
 	}
-	var sections []string
-
-	// Header
-	sections = append(sections, m.renderHeader())
-
-	// Status bar
-	sections = append(sections, m.renderStatusBar())
-
-	// Divider
-	sections = append(sections, ui.DividerStyle.Render(strings.Repeat("─", m.width)))
-
-	// First-launch consent banner (above the segment timeline, per the
-	// U9 plan section).
-	if m.showFirstLaunchBanner {
-		sections = append(sections, m.renderFirstLaunchBanner())
-	}
-
-	// #62: persistent transcription-unavailable banner. This Mac can't
-	// transcribe at all, so surface it prominently above the timeline and
-	// keep it there until the daemon reports otherwise.
-	if m.transcriptionState == ModelStateUnavailable {
-		sections = append(sections, m.renderTranscriptionUnavailableBanner())
-	}
-
-	// Main content: topics | transcript
+	top, bottom, height := m.liveFrame()
+	var panel string
 	if m.showLanguagePicker {
-		sections = append(sections, m.renderLanguagePicker())
+		panel = m.renderLanguagePicker()
 	} else {
-		sections = append(sections, m.renderMainContent())
+		panel = m.renderTranscriptPanel(m.transcriptPanelWidth(), height)
+	}
+	return strings.Join([]string{top, panel, bottom}, "\n")
+}
+
+// Use the same panel height for scrolling and drawing. Both the shortcuts
+// and the space occupied by notices can change while the terminal is open.
+func (m Model) liveFrame() (top, bottom string, height int) {
+	above := []string{truncateToWidth(m.renderHeader(), m.width), m.renderStatusBar()}
+	if m.showFirstLaunchBanner {
+		above = append(above, m.renderFirstLaunchBanner())
+	}
+	if m.transcriptionState == ModelStateUnavailable {
+		above = append(above, m.renderTranscriptionUnavailableBanner())
 	}
 
-	// Divider
-	sections = append(sections, ui.DividerStyle.Render(strings.Repeat("─", m.width)))
-
-	// Error modal (overlays the error bar — when the modal is open the
-	// per-error message is visible inside it, not duplicated below).
+	var below []string
 	if m.showErrorModal {
-		sections = append(sections, m.renderErrorModal())
+		below = append(below, m.renderErrorModal())
 	} else {
 		if m.healthPulseNotice != "" {
-			sections = append(sections, ui.HeaderStyle.Render(m.healthPulseNotice))
+			below = append(below, ui.HeaderStyle.Render(m.healthPulseNotice))
 		}
 		if m.errorMessage != "" {
-			sections = append(sections, m.renderErrorBar())
+			below = append(below, m.renderErrorBar())
 		}
 	}
-
-	// Footer
-	sections = append(sections, m.renderFooter())
-
-	return strings.Join(sections, "\n")
+	below = append(below, m.renderFooter())
+	top, bottom = strings.Join(above, "\n"), strings.Join(below, "\n")
+	height = m.height - lipgloss.Height(top) - lipgloss.Height(bottom)
+	// On short terminals give the transcript the two divider rows instead.
+	if height >= 5 {
+		divider := ui.DividerStyle.Render(strings.Repeat("─", m.width))
+		top += "\n" + divider
+		bottom = divider + "\n" + bottom
+		height -= 2
+	}
+	if m.height == 0 {
+		height = 20
+	}
+	return top, bottom, max(1, height)
 }
 
 // renderFirstLaunchBanner shows storage, privacy and shortcut information.
@@ -2018,7 +2003,11 @@ func (m Model) renderHeader() string {
 			mode = " [Switching mode…]"
 		}
 	}
-	return title + deviceInfo + audioMode + ui.DimStyle.Render(" ["+language+"]"+mode)
+	suffix := audioMode + ui.DimStyle.Render(" ["+language+"]"+mode)
+	if m.width > 0 {
+		deviceInfo = truncateToWidth(deviceInfo, m.width-lipgloss.Width(title+suffix))
+	}
+	return title + deviceInfo + suffix
 }
 
 // renderStatusBar produces the U9 health-surface status bar. State
@@ -2351,10 +2340,6 @@ func renderMeterCells(label string, filled int) string {
 	return styledLabel + " " + bar
 }
 
-func (m Model) renderMainContent() string {
-	return m.renderTranscriptPanel(m.transcriptPanelWidth(), m.transcriptVisibleLines())
-}
-
 func (m Model) renderTopicPanel(width, height int) string {
 	// Header
 	var header string
@@ -2525,11 +2510,17 @@ func (m Model) renderTranscriptPanel(width, height int) string {
 			lines = append(lines, ui.DimStyle.Render("  Connecting to pear-daemon..."))
 		}
 	} else if len(m.entries) == 0 && len(m.partials) == 0 {
-		lines = append(lines, "")
-		// U9: always-on — no longer prompt the user to "start recording".
-		// The daemon is already capturing; this is just a cold transcript.
-		lines = append(lines, ui.DimStyle.Render("  Listening… speak to see segments here."))
-		lines = append(lines, ui.DimStyle.Render("  Press p to pause or / to browse sessions."))
+		if contentHeight > 2 {
+			lines = append(lines, "")
+		}
+		if width >= 40 {
+			lines = append(lines, ui.DimStyle.Render("  Listening… speak to see segments here."))
+		} else {
+			lines = append(lines, ui.DimStyle.Render("  Listening…"))
+		}
+		if width >= 44 {
+			lines = append(lines, ui.DimStyle.Render("  Press p to pause or / to browse sessions."))
+		}
 	} else {
 		// Build display lines from entries, wrapping long text
 		// Prefix: "  [HH:MM:SS] [MIC] " = ~22 chars visible
@@ -2666,58 +2657,6 @@ func (m Model) renderTranscriptPanel(width, height int) string {
 
 func (m Model) renderErrorBar() string {
 	return ui.ErrorStyle.Render("Error: ") + ui.ErrorTextStyle.Render(m.errorMessage)
-}
-
-func (m Model) renderFooter() string {
-	var parts []string
-	parts = append(parts, ui.FooterKeyStyle.Render("/")+ui.FooterDescStyle.Render(" Archive"))
-	if m.connected {
-		model := " Cloud"
-		if m.recognitionModel == "nova-3" {
-			model = " Use local"
-		}
-		parts = append(parts, ui.FooterKeyStyle.Render("c")+ui.FooterDescStyle.Render(model))
-		// U9: Shift+N = demarcate, p / shift-p = pause toggles.
-		parts = append(parts, ui.FooterKeyStyle.Render("Shift+N")+ui.FooterDescStyle.Render(" New session"))
-		if m.engineStatus == StatusPaused {
-			parts = append(parts, ui.FooterKeyStyle.Render("p/P")+ui.FooterDescStyle.Render(" Resume"))
-		} else {
-			parts = append(parts, ui.FooterKeyStyle.Render("p")+ui.FooterDescStyle.Render(" Pause 30m"))
-			parts = append(parts, ui.FooterKeyStyle.Render("P")+ui.FooterDescStyle.Render(" Pause"))
-		}
-		mode := " Low latency"
-		if m.lowLatencySupported {
-			mode = " Low latency:off"
-			if m.lowLatencyTranscription {
-				mode = " Low latency:on"
-			}
-		}
-		parts = append(parts, ui.FooterKeyStyle.Render("f")+ui.FooterDescStyle.Render(mode))
-		parts = append(parts, ui.FooterKeyStyle.Render("l")+ui.FooterDescStyle.Render(" Language"))
-		parts = append(parts, ui.FooterKeyStyle.Render("e")+ui.FooterDescStyle.Render(" Errors"))
-		parts = append(parts, ui.FooterKeyStyle.Render("h")+ui.FooterDescStyle.Render(" Health"))
-		// Sys-audio toggle. Label shows the action the keypress will perform
-		// (the opposite of the current state) so it doubles as a status hint.
-		if m.systemAudio {
-			parts = append(parts, ui.FooterKeyStyle.Render("a")+ui.FooterDescStyle.Render(" Sys Audio Off"))
-		} else {
-			parts = append(parts, ui.FooterKeyStyle.Render("a")+ui.FooterDescStyle.Render(" Sys Audio On"))
-		}
-		// Toggle reflects the current mode so the user sees what `d` will
-		// do next. Hint is always present (the toggle works whether or
-		// not duplicates are currently marked).
-		if m.hideDuplicates {
-			parts = append(parts, ui.FooterKeyStyle.Render("d")+ui.FooterDescStyle.Render(" Show dups"))
-		} else {
-			parts = append(parts, ui.FooterKeyStyle.Render("d")+ui.FooterDescStyle.Render(" Hide dups"))
-		}
-		parts = append(parts, ui.FooterKeyStyle.Render("j/k")+ui.FooterDescStyle.Render(" Nav"))
-		parts = append(parts, ui.FooterKeyStyle.Render("↑↓")+ui.FooterDescStyle.Render(" Scroll"))
-	}
-
-	parts = append(parts, ui.FooterKeyStyle.Render("q")+ui.FooterDescStyle.Render(" Quit"))
-
-	return strings.Join(parts, "  ")
 }
 
 // Helpers
