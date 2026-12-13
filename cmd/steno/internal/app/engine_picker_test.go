@@ -31,7 +31,7 @@ func TestLiveEnginePickerHasColumnsAndNoCloudShortcut(t *testing.T) {
 		t.Fatal("e must open the engine picker")
 	}
 	view := ansi.Strip(next.View())
-	for _, word := range []string{"Backend", "Mode", "Language", "Input", "Apple Speech", "Deepgram Nova-3", "Low latency", "Accurate", "English", "한국어", "Mic only", "Mic + system"} {
+	for _, word := range []string{"Backend", "Mode", "Language", "Input", "Apple Speech", "Deepgram Nova-3", "Fast preview", "Accurate", "English", "한국어", "Mic only", "Mic + system"} {
 		if !strings.Contains(view, word) {
 			t.Errorf("missing %s in %s", word, view)
 		}

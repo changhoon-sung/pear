@@ -41,7 +41,7 @@ func TestEngineModeWaitsForConfirmation(t *testing.T) {
 		t.Fatal("must wait for confirmation")
 	}
 	m, _ = applyUpdate(m, EngineResponseMsg{Response: daemon.Response{OK: true, LowLatencyTranscription: daemon.BoolPtr(true)}})
-	if !m.lowLatencyTranscription || m.modePending || !strings.Contains(m.renderHeader(), "LOW LATENCY") {
+	if !m.lowLatencyTranscription || m.modePending || !strings.Contains(m.renderHeader(), "FAST + ACCURATE") {
 		t.Fatal("confirmed mode is missing")
 	}
 }

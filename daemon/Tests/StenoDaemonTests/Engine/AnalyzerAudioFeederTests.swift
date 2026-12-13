@@ -23,22 +23,15 @@ struct AnalyzerAudioFeederTests {
         }
         input.finish()
         let (converted, output) = AsyncStream<AnalyzerInput>.makeStream()
-        try await AnalyzerAudioFeeder.feed(buffers, inputFormat: source, analyzerFormat: target, into: output)
+        let (preview, quick) = AsyncStream<AnalyzerInput>.makeStream()
+        try await AnalyzerAudioFeeder.feed(buffers, inputFormat: source, analyzerFormat: target,
+                                          into: output, preview: quick)
         var duration = 0.0
         for await chunk in converted { duration += CMTimeGetSeconds(chunk.bufferDuration) }
+        var previewDuration = 0.0
+        for await chunk in preview { previewDuration += CMTimeGetSeconds(chunk.bufferDuration) }
+        #expect(previewDuration == duration)
         let expected = Double(chunkFrames) * 300 / 48000
         #expect(abs(duration - expected) < 1 / 16000.0)
-    }
-}
-
-extension AnalyzerAudioFeederTests {
-    @Test func requestOneFinalPerQuietInterval() {
-        var detector = QuietInterval()
-        let observations: [(Float, Double)] = [
-            (0, 1), (0.1, 0.1), (0, 0.25), (0.1, 0.1),
-            (0.001, 0.2), (0.001, 0.15), (0, 1)
-        ]
-        let requests = observations.map { detector.observe(rms: $0.0, seconds: $0.1) }
-        #expect(requests == [false, false, false, false, false, true, false])
     }
 }

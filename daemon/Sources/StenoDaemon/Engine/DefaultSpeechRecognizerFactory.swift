@@ -3,7 +3,8 @@ import CoreMedia
 import Foundation
 import Speech
 
-/// Real speech recognizer factory using macOS 26 SpeechAnalyzer API.
+/// The fastResults preference controls the optional preview only.
+/// Always use an independent full-context analyzer for committed text.
 public final class DefaultSpeechRecognizerFactory: SpeechRecognizerFactory, Sendable {
     private let fastResults: Bool
 
@@ -20,140 +21,126 @@ public final class DefaultSpeechRecognizerFactory: SpeechRecognizerFactory, Send
     }
 }
 
-/// Real speech recognizer handle wrapping SpeechAnalyzer.
-///
-/// Uses `@unchecked Sendable` because `SpeechAnalyzer` and `SpeechTranscriber`
-/// are not yet marked Sendable by Apple. Access is serialized: `transcribe` sets
-/// up state synchronously, then a single Task drives the pipeline.
+/// A single SpeechAnalyzer with both modules can coalesce their timing.
+/// Separate analyzers keep the short-context preview genuinely independent.
 final class DefaultSpeechRecognizerHandle: SpeechRecognizerHandle, @unchecked Sendable {
-    private let locale: Locale
     private let inputFormat: AVAudioFormat
     private let source: AudioSourceType
-    private let fastResults: Bool
-    private var analyzer: SpeechAnalyzer?
-    private var transcriber: SpeechTranscriber?
+    private let accurate: SpeechPass
+    private let preview: SpeechPass?
 
     init(locale: Locale, inputFormat: AVAudioFormat, source: AudioSourceType, fastResults: Bool = false) {
-        self.locale = locale
         self.inputFormat = inputFormat
         self.source = source
-        self.fastResults = fastResults
+        accurate = SpeechPass(locale: locale, fast: false)
+        preview = fastResults ? SpeechPass(locale: locale, fast: true) : nil
     }
 
     func transcribe(buffers: AsyncStream<AVAudioPCMBuffer>)
         -> AsyncThrowingStream<RecognizerResult, Error> {
-        let transcriber = SpeechTranscriber(
-            locale: self.locale,
-            transcriptionOptions: [],
-            reportingOptions: fastResults ? [.volatileResults, .fastResults] : [.volatileResults],
-            attributeOptions: []
-        )
-        self.transcriber = transcriber
-
-        let analyzer = SpeechAnalyzer(modules: [transcriber])
-        self.analyzer = analyzer
-
-        let (inputSequence, inputBuilder) = AsyncStream<AnalyzerInput>.makeStream()
-
-        let pipeline = Pipeline(
-            buffers: buffers,
-            inputFormat: inputFormat,
-            source: source,
-            analyzer: analyzer,
-            transcriber: transcriber,
-            inputSequence: inputSequence,
-            endpointOnSilence: fastResults,
-            inputBuilder: inputBuilder
-        )
-
+        // Transfer the non-Sendable PCM stream to exactly one conversion task.
+        struct Input: @unchecked Sendable { let buffers: AsyncStream<AVAudioPCMBuffer> }
+        let input = Input(buffers: buffers)
         return AsyncThrowingStream { continuation in
-            let task = Task.detached {
-                await pipeline.run(continuation: continuation)
+            let sink = SpeechOutput(continuation)
+            let task = Task.detached { [self] in
+                let format = await SpeechAnalyzer.bestAvailableAudioFormat(
+                    compatibleWith: [accurate.transcriber]) ?? inputFormat
+                do {
+                    try await withThrowingTaskGroup(of: Void.self) { group in
+                        group.addTask { [self] in
+                            try await AnalyzerAudioFeeder.feed(
+                                input.buffers, inputFormat: inputFormat, analyzerFormat: format,
+                                into: accurate.writer, preview: preview?.writer)
+                        }
+                        group.addTask { [self] in
+                            try await accurate.run(source: source, lane: .accurate, to: sink)
+                        }
+                        if let preview {
+                            group.addTask { [source] in
+                                do {
+                                    try await preview.run(source: source, lane: .preview, to: sink)
+                                } catch {
+                                    // A preview error must never restart or replace the
+                                    // accurate pass. Fall back to its volatile results.
+                                    preview.writer.finish()
+                                    await sink.previewEnded(source: source)
+                                    await preview.analyzer.cancelAndFinishNow()
+                                }
+                            }
+                        }
+                        while try await group.next() != nil {}
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
             }
-            continuation.onTermination = { _ in
-                task.cancel()
-            }
+            continuation.onTermination = { _ in task.cancel() }
         }
     }
 
     func stop() async {
-        do {
-            try await analyzer?.finalizeAndFinishThroughEndOfInput()
-        } catch {
-            // Ignore cleanup errors
-        }
-        analyzer = nil
-        transcriber = nil
+        // Only the accurate pass needs to drain its final results.
+        if let preview { await preview.analyzer.cancelAndFinishNow() }
+        try? await accurate.analyzer.finalizeAndFinishThroughEndOfInput()
     }
 }
 
-/// Packages all pipeline state into a Sendable value that can cross
-/// the `sending` boundary of `Task.detached` without capture issues.
-private struct Pipeline: @unchecked Sendable {
-    let buffers: AsyncStream<AVAudioPCMBuffer>
-    let inputFormat: AVAudioFormat
-    let source: AudioSourceType
+/// Serialize callbacks from the two analyzers before handing events to the
+/// recording engine, which only stores and publishes isFinal events.
+private actor SpeechOutput {
+    private let output: AsyncThrowingStream<RecognizerResult, Error>.Continuation
+    private var transcript = PreviewTranscript()
+
+    init(_ output: AsyncThrowingStream<RecognizerResult, Error>.Continuation) {
+        self.output = output
+    }
+
+    func previewEnded(source: AudioSourceType) {
+        if let clear = transcript.endPreview(source: source) { output.yield(clear) }
+    }
+
+    func emit(_ result: RecognizerResult, from lane: PreviewTranscript.Lane) {
+        for event in transcript.receive(result, from: lane) { output.yield(event) }
+    }
+}
+
+private struct SpeechPass: Sendable {
     let analyzer: SpeechAnalyzer
     let transcriber: SpeechTranscriber
-    let inputSequence: AsyncStream<AnalyzerInput>
-    let endpointOnSilence: Bool
-    let inputBuilder: AsyncStream<AnalyzerInput>.Continuation
+    let input: AsyncStream<AnalyzerInput>
+    let writer: AsyncStream<AnalyzerInput>.Continuation
 
-    func run(continuation: AsyncThrowingStream<RecognizerResult, Error>.Continuation) async {
-        let analyzerFormat = await SpeechAnalyzer.bestAvailableAudioFormat(
-            compatibleWith: [transcriber]
-        ) ?? inputFormat
+    init(locale: Locale, fast: Bool) {
+        transcriber = SpeechTranscriber(
+            locale: locale, transcriptionOptions: [],
+            reportingOptions: fast ? [.volatileResults, .fastResults] : [.volatileResults],
+            attributeOptions: [])
+        analyzer = SpeechAnalyzer(modules: [transcriber])
+        (input, writer) = AsyncStream<AnalyzerInput>.makeStream(
+            bufferingPolicy: fast ? .bufferingOldest(128) : .unbounded)
+    }
 
-        do {
-            try await withThrowingTaskGroup(of: Void.self) { group in
-                // Task 1: Feed all converted audio and flush its pending tail.
-                group.addTask {
-                    try await AnalyzerAudioFeeder.feed(
-                        self.buffers, inputFormat: self.inputFormat,
-                        analyzerFormat: analyzerFormat, into: self.inputBuilder,
-                        endpointAnalyzer: self.endpointOnSilence ? self.analyzer : nil
-                    )
+    func run(source: AudioSourceType, lane: PreviewTranscript.Lane, to sink: SpeechOutput) async throws {
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask {
+                for try await result in transcriber.results {
+                    let start = CMTimeGetSeconds(result.range.start)
+                    let duration = CMTimeGetSeconds(result.range.duration)
+                    let event = RecognizerResult(
+                        text: String(result.text.characters), isFinal: result.isFinal, source: source,
+                        audioStartSeconds: start.isFinite ? start : nil,
+                        audioDurationSeconds: duration.isFinite ? duration : nil)
+                    await sink.emit(event, from: lane)
                 }
-
-                // Task 2: Listen for transcription results.
-                // MUST start BEFORE analyzer.start() because start() blocks
-                // until the input stream ends.
-                group.addTask {
-                    for try await result in self.transcriber.results {
-                        let text = String(result.text.characters)
-                        // #64: carry the result's audio time range (analyzer
-                        // input timeline) so segments can be joined to
-                        // diarization windows on the frame-accurate capture
-                        // clock. CMTimeGetSeconds yields NaN for an invalid
-                        // range → treated as unavailable (nil).
-                        let startSeconds = CMTimeGetSeconds(result.range.start)
-                        let durationSeconds = CMTimeGetSeconds(result.range.duration)
-                        continuation.yield(RecognizerResult(
-                            text: text,
-                            isFinal: result.isFinal,
-                            source: self.source,
-                            audioStartSeconds: startSeconds.isFinite ? startSeconds : nil,
-                            audioDurationSeconds: durationSeconds.isFinite ? durationSeconds : nil
-                        ))
-                    }
-                }
-
-                // Task 3: Start the analyzer on @MainActor.
-                // SpeechAnalyzer MUST run on @MainActor — crashes with
-                // SIGTRAP otherwise.
-                group.addTask {
-                    try await Task { @MainActor in
-                        try await self.analyzer.start(inputSequence: self.inputSequence)
-                    }.value
-                }
-
-                // A failed analyzer cannot wait for the live capture stream
-                // to end. Propagate immediately so its siblings are cancelled.
-                while try await group.next() != nil {}
             }
-            continuation.finish()
-        } catch {
-            continuation.finish(throwing: error)
+            group.addTask {
+                try await Task { @MainActor in
+                    try await analyzer.start(inputSequence: input)
+                }.value
+            }
+            while try await group.next() != nil {}
         }
     }
 }

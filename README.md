@@ -54,7 +54,9 @@ The bottom line shows the primary controls. Press `?` for all live shortcuts and
 | q | Quit normally and keep sessions with a transcript |
 | ? | Show or hide shortcuts |
 
-Low latency is the default for new settings. It requests fast provisional results and asks Apple's analyzer to finalize after roughly 320 ms of quiet following a signal. The recognizer decides which text is final. Pauses in speech can split sentences, and background noise can prevent the quiet detector from firing. For more context, open `e` and choose Accurate under Mode. Existing settings are respected.
+Apple Speech always uses its full-context recognizer for final transcripts. In **Fast preview** mode an independent short-context recognizer also receives the same audio for immediate captions. Even when that recognizer considers a phrase final, Pear treats it as temporary. The full-context recognizer decides when to commit a phrase. This can take several seconds, especially after a short utterance. Only committed results go to SQLite, session titles and MCP. The preview cannot be substituted if the full-context recognizer fails.
+
+Fast preview is enabled for new settings. Selecting **Accurate** under `e` → Mode runs just the full-context recognizer to save resources. It can still display provisional results when the recognizer supplies them. Changing modes leaves earlier transcripts untouched.
 
 Discard applies only to the current live or paused session. With no current target, `d` exits without deleting an earlier recording. Pear checks the session ID again, stops capture and deletes that session’s transcript, re-transcriptions, audio and generated Finder mix before exiting. Earlier sessions remain available. If the session changed or deletion failed, Pear stays open. Copies you made outside Pear and text already read by an agent are unaffected.
 
@@ -62,7 +64,7 @@ Discard applies only to the current live or paused session. With no current targ
 
 Press `e` for a side-by-side view of the current choices. Move between columns with ← and → or Tab. Use ↑ and ↓ to choose an option. Enter applies all changes in one reconfiguration and starts a new session. Esc cancels without changing capture. Applying an unchanged selection leaves the session intact.
 
-Apple Speech runs on this Mac with Low latency and Accurate modes. Deepgram Nova-3 streams audio to Deepgram. Its streaming mode is fixed. Language and input are selectable for both engines.
+Both Apple Speech modes run on this Mac. Deepgram Nova-3 streams audio to Deepgram and publishes only provider-confirmed final segments. Its streaming mode is fixed. Language and input are selectable for both engines.
 
 ### Explicit cloud selection
 

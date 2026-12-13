@@ -11,25 +11,34 @@ enum AnalyzerAudioFeeder {
         inputFormat: AVAudioFormat,
         analyzerFormat: AVAudioFormat,
         into output: AsyncStream<AnalyzerInput>.Continuation,
-        endpointAnalyzer: SpeechAnalyzer? = nil
+        preview: AsyncStream<AnalyzerInput>.Continuation? = nil
     ) async throws {
-        defer { output.finish() }
-        var detector = QuietInterval()
+        defer {
+            output.finish()
+            preview?.finish()
+        }
+        // AnalyzerInput is Sendable. Convert once and deliver the same input
+        // to two independent streams, with no backpressure from the preview.
+        func publish(_ input: AnalyzerInput) {
+            output.yield(input)
+            if case .dropped = preview?.yield(input) {
+                // A lost chunk would shift the preview's time axis. Retire
+                // it for this session instead of showing misaligned words.
+                preview?.finish()
+            }
+        }
         if #available(macOS 27, *) {
             let converter = AnalyzerInputConverter(analyzerFormat: analyzerFormat)
             for await buffer in buffers {
                 try Task.checkCancellation()
-                if let endpointAnalyzer, detector.observe(buffer) {
-                    try await endpointAnalyzer.finalize(through: nil)
-                }
                 // Capture sources yield independently owned buffers. The
                 // converter may retain them across successive convert calls.
                 for input in try converter.convert(buffer, at: nil) {
-                    output.yield(input)
+                    publish(input)
                 }
             }
             try Task.checkCancellation()
-            for input in try converter.flush() { output.yield(input) }
+            for input in try converter.flush() { publish(input) }
             return
         }
 
@@ -37,10 +46,7 @@ enum AnalyzerAudioFeeder {
         guard inputFormat != analyzerFormat else {
             for await buffer in buffers {
                 try Task.checkCancellation()
-                if let endpointAnalyzer, detector.observe(buffer) {
-                    try await endpointAnalyzer.finalize(through: nil)
-                }
-                output.yield(AnalyzerInput(buffer: buffer))
+                publish(AnalyzerInput(buffer: buffer))
             }
             return
         }
@@ -50,9 +56,6 @@ enum AnalyzerAudioFeeder {
         converter.primeMethod = .none
         for await buffer in buffers {
             try Task.checkCancellation()
-            if let endpointAnalyzer, detector.observe(buffer) {
-                try await endpointAnalyzer.finalize(through: nil)
-            }
             var supplied = false
             let capacity = AVAudioFrameCount(ceil(Double(buffer.frameLength) * analyzerFormat.sampleRate / inputFormat.sampleRate)) + 32
             while true {
@@ -67,7 +70,7 @@ enum AnalyzerAudioFeeder {
                     return buffer
                 }
                 if let error { throw error }
-                if converted.frameLength > 0 { output.yield(AnalyzerInput(buffer: converted)) }
+                if converted.frameLength > 0 { publish(AnalyzerInput(buffer: converted)) }
                 if status != .haveData || converted.frameLength == 0 { break }
             }
         }
@@ -84,36 +87,8 @@ enum AnalyzerAudioFeeder {
                 return nil
             }
             if let error { throw error }
-            if tail.frameLength > 0 { output.yield(AnalyzerInput(buffer: tail)) }
+            if tail.frameLength > 0 { publish(AnalyzerInput(buffer: tail)) }
             if status != .haveData || tail.frameLength == 0 { break }
         }
-    }
-}
-
-/// Ask SpeechAnalyzer for a final after a short pause. This never promotes
-/// provisional text itself. Silence alone must not repeatedly force finals.
-struct QuietInterval {
-    private var armed = false
-    private var quietSeconds = 0.0
-
-    mutating func observe(rms: Float, seconds: Double) -> Bool {
-        if rms > 0.008 {
-            armed = true
-            quietSeconds = 0
-        } else if armed {
-            quietSeconds += seconds
-            if quietSeconds >= 0.32 {
-                armed = false
-                return true
-            }
-        }
-        return false
-    }
-
-    mutating func observe(_ pcm: AVAudioPCMBuffer) -> Bool {
-        let samples = RecordingEngine.monoSamples(pcm)
-        guard !samples.isEmpty else { return false }
-        let rms = sqrt(samples.reduce(Float(0)) { $0 + $1 * $1 } / Float(samples.count))
-        return observe(rms: rms, seconds: Double(samples.count) / pcm.format.sampleRate)
     }
 }

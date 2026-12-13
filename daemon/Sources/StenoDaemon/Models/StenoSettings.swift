@@ -37,7 +37,8 @@ public struct StenoSettings: Codable, Sendable {
     /// Last successfully selected transcription language (BCP-47).
     public var lastLocale: String?
 
-    /// Optional speed/accuracy tradeoff. Prefer responsive results on new installations.
+    /// Enable a second, short-context pass for display only. The stored key
+    /// remains compatible with the old mode setting. Finals always use full context.
     public var lowLatencyTranscription: Bool
 
     public var transcriptionLocale: Locale {

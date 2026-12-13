@@ -47,11 +47,18 @@ struct LocalReplayTests {
             try await clock.sleep(until: next)
             sources.emitMicBuffer(buffer)
         }
-        let live = await delegate.finalizedSegments
+        let previews = await delegate.partialTexts
         await engine.stop()
-        #expect(!(await delegate.partialTexts).isEmpty)
-        #expect(!live.isEmpty)
-        for segment in live {
+        let finals = await delegate.finalizedSegments
+        #expect(previews.contains { !$0.0.isEmpty })
+        #expect(!finals.isEmpty)
+        let feed = try await queue.read { db in
+            try String.fetchAll(db, sql: """
+                SELECT s.text FROM transcript_feed f JOIN segments s ON s.id=f.segment_id ORDER BY f.cursor
+                """)
+        }
+        #expect(feed == finals.map(\.text))
+        for segment in finals {
             if let start = segment.audioStart, let end = segment.audioEnd {
                 let lag = segment.createdAt.timeIntervalSince(segment.capturedAt) - (end - start)
                 print("Replay estimate from audio end to segment creation: \(Int(lag * 1000)) ms")

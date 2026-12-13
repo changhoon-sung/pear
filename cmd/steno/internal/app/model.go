@@ -1973,7 +1973,7 @@ func (m Model) renderHeader() string {
 	if m.lowLatencySupported && m.recognitionModel != "nova-3" {
 		mode = " [ACCURATE]"
 		if m.lowLatencyTranscription {
-			mode = " [LOW LATENCY]"
+			mode = " [FAST + ACCURATE]"
 		}
 		if m.modePending {
 			mode = " [Switching mode…]"

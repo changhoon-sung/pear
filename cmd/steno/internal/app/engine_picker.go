@@ -124,7 +124,7 @@ func (m Model) engineChoices(short bool) [engineColumns]engineColumn {
 	d := m.enginePicker.draft
 	cols := [engineColumns]engineColumn{
 		{title: "Backend", options: []string{"Apple Speech", "Deepgram Nova-3"}},
-		{title: "Mode", options: []string{"Low latency", "Accurate"}},
+		{title: "Mode", options: []string{"Fast preview", "Accurate"}},
 		{title: "Language", selected: d.language},
 		{title: "Input", options: []string{"Mic only", "Mic + system"}},
 	}
@@ -163,14 +163,14 @@ func (m Model) renderEnginePicker() string {
 	}
 	// Keep all four columns together when their longest labels fit.
 	perRow := engineColumns
-	widths := [engineColumns]int{18, 14, 12, 15}
+	widths := [engineColumns]int{18, 15, 12, 15}
 	if width < 60 {
 		perRow = 2
 		for i := range widths {
 			widths[i] = width / 2
 		}
 	} else {
-		extra := min(9, (width-59)/engineColumns)
+		extra := min(9, (width-60)/engineColumns)
 		for i := range widths {
 			widths[i] += extra
 		}
@@ -217,15 +217,21 @@ func (m Model) renderEnginePicker() string {
 	if m.height >= 13 {
 		lines = append(lines, "")
 	}
-	note := "On device · Changes start a new session"
+	note := "Accurate only · Changes start a new session"
+	if p.draft.fast {
+		note = "Fast preview · Accurate finals only · New session"
+	}
 	if p.draft.cloud {
 		note = "Deepgram Nova-3 · Requires DEEPGRAM_API_KEY"
 	}
 	if m.engineStatus == StatusPaused {
 		note = "Paused. Esc, then p to resume."
 	}
-	if width < 44 {
-		note = "On device · New session"
+	if width < 50 {
+		note = "Accurate only"
+		if p.draft.fast {
+			note = "Fast + Accurate"
+		}
 		if p.draft.cloud {
 			note = "Nova-3 · API key needed"
 		}
