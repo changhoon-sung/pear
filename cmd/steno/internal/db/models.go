@@ -5,13 +5,14 @@ import "time"
 
 // Session represents a recording session.
 type Session struct {
-	ID        string
-	Locale    string
-	StartedAt time.Time
-	EndedAt   *time.Time
-	Title     string
-	Status    string
-	CreatedAt time.Time
+	ID           string
+	Locale       string
+	StartedAt    time.Time
+	EndedAt      *time.Time
+	Title        string
+	LocationName string
+	Status       string
+	CreatedAt    time.Time
 
 	// LastDedupedSegmentSeq is the cursor advanced by the daemon's
 	// DedupCoordinator. The migration backfills 0 for pre-existing rows.

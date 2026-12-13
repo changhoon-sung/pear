@@ -1368,7 +1368,7 @@ func TestFirstLaunchBannerRendersWhenSet(t *testing.T) {
 	if strings.Contains(view, "always-on") || strings.Contains(view, "Recording started") {
 		t.Error("first-launch banner must not claim recording is active")
 	}
-	if !strings.Contains(view, "Audio and text stay on this Mac") {
+	if !strings.Contains(view, "Audio and text stay on this Mac") || !strings.Contains(view, "without transcripts") {
 		t.Errorf("first-launch banner not rendered; view=\n%s", view)
 	}
 	if !strings.Contains(view, "Press any key to dismiss") {
@@ -2126,8 +2126,8 @@ func TestStatusResponseAutoTriggersHealthPulseForRunningSession(t *testing.T) {
 	if !got.healthPulseTriggered {
 		t.Fatal("healthPulseTriggered = false, want true")
 	}
-	if got.errorMessage != "Running health pulse..." {
-		t.Fatalf("errorMessage = %q, want running health pulse hint", got.errorMessage)
+	if got.healthPulseNotice != "Running health pulse..." || got.errorMessage != "" {
+		t.Fatalf("expected progress notice, got %q and error %q", got.healthPulseNotice, got.errorMessage)
 	}
 
 	select {
@@ -2473,5 +2473,40 @@ func TestLongDuplicateKeepsSuffixWithinPanelWidth(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("dup suffix missing from rendered transcript panel")
+	}
+}
+
+func TestHealthPulseProgressAndPassAreNotErrors(t *testing.T) {
+	m := New()
+	m.connected, m.client, m.engineStatus = true, &daemon.Client{}, StatusRecording
+	m.width, m.height = 110, 28
+	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'h'}})
+	m = next.(Model)
+	if view := m.View(); !strings.Contains(view, "Running health pulse") || strings.Contains(view, "Error:") {
+		t.Fatal("running a diagnostic must not show an error")
+	}
+	next, _ = m.Update(HealthPulseResponseMsg{Response: daemon.Response{OK: true, HealthPulseOK: daemon.BoolPtr(true)}})
+	m = next.(Model)
+	if view := m.View(); !strings.Contains(view, "Health pulse passed") || strings.Contains(view, "Error:") {
+		t.Fatal("successful diagnostic rendered as an error")
+	}
+	next, _ = m.Update(HealthPulseResponseMsg{Response: daemon.Response{HealthPulseState: "cannotRun", HealthPulseOK: daemon.BoolPtr(false), Error: "Missing microphone permission"}})
+	if view := next.(Model).View(); !strings.Contains(view, "Error:") || !strings.Contains(view, "Missing microphone permission") || strings.Contains(view, "Health pulse passed") {
+		t.Fatal("a real failure must replace the progress or success notice")
+	}
+}
+
+func TestPulseDoesNotHideOtherErrorsOrClearNewProgress(t *testing.T) {
+	m := New()
+	m.errorMessage = "Audio device disconnected"
+	m.setHealthPulseNotice("Retrying health pulse...")
+	next, _ := m.Update(clearPulsePassedMsg{})
+	m = next.(Model)
+	if m.healthPulseNotice == "" {
+		t.Fatal("stale timer cleared the retry")
+	}
+	m.applyHealthPulseResult(true, "")
+	if m.errorMessage != "Audio device disconnected" {
+		t.Fatal("diagnostic hid another error")
 	}
 }

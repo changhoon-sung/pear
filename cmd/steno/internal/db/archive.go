@@ -13,10 +13,12 @@ type ArchiveFilter struct {
 }
 
 type SessionInfo struct {
-	Status  string
-	EndedAt *time.Time
-	Count   int
-	Audio   bool
+	LocationName string
+	Title        string
+	Status       string
+	EndedAt      *time.Time
+	Count        int
+	Audio        bool
 }
 
 type Passage struct {
@@ -58,7 +60,8 @@ func (s *Store) Archive(f ArchiveFilter, limit, offset int) ([]Passage, error) {
                  ORDER BY captured_at,sequenceNumber LIMIT 1),s.status) AS text,
                 '' AS source,NULL AS speaker_id,'session' AS model,s.status,s.endedAt,
                 (SELECT count(*) FROM segments WHERE sessionId=s.id AND duplicate_of IS NULL),
-                EXISTS(SELECT 1 FROM audio_chunks WHERE session_id=s.id)
+                EXISTS(SELECT 1 FROM audio_chunks WHERE session_id=s.id),
+                COALESCE(s.location_name,''),COALESCE(s.title,'')
                 FROM sessions s WHERE 1`
 	}
 	var args []any
@@ -77,8 +80,8 @@ func (s *Store) Archive(f ArchiveFilter, limit, offset int) ([]Passage, error) {
 	}
 	if q := strings.TrimSpace(f.Query); q != "" {
 		if f.Recordings {
-			query += " AND (instr(lower(text),lower(?))>0 OR instr(lower(s.status),lower(?))>0)"
-			args = append(args, q, q)
+			query += " AND (instr(lower(text),lower(?))>0 OR instr(lower(s.status),lower(?))>0 OR instr(lower(s.location_name),lower(?))>0)"
+			args = append(args, q, q, q)
 		} else {
 			add("instr(lower(text),lower(?))>0", q)
 		}
@@ -103,7 +106,7 @@ func (s *Store) Archive(f ArchiveFilter, limit, offset int) ([]Passage, error) {
 		var end *float64
 		if f.Recordings {
 			p.Info = &SessionInfo{}
-			fields = append(fields, &p.Info.Status, &end, &p.Info.Count, &p.Info.Audio)
+			fields = append(fields, &p.Info.Status, &end, &p.Info.Count, &p.Info.Audio, &p.Info.LocationName, &p.Info.Title)
 		}
 		if err := rows.Scan(fields...); err != nil {
 			return nil, err

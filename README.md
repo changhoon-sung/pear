@@ -58,9 +58,19 @@ Local failures never activate a cloud provider. To enable the optional [Deepgram
 
 Press `c`, then uppercase `Y` to send the enabled live inputs to Deepgram. The header shows the cloud model. Session boundaries and recovery keep this selection. Press `c` to return to local. Pause, stop, reconfiguration without a model, and a new daemon launch also return to local. Cloud use may incur charges. Playback can be captured again through system audio or the microphone, so pause recording before playing private material.
 
+## Session context
+
+When a new session starts, Pear asks macOS Location Services for one location fix. It uses Apple Maps to look up a place name. This lookup may use the network. Pear stores the name or city in `location_name` and never writes coordinates to the archive. Denying location access leaves the field blank. Pear does not assign a location to a past session.
+
+After a session closes, a separate process generates a short title in the main language of the transcript using the Mac’s on-device model. For a long conversation it samples several parts. For very short transcripts or when the model is unavailable, it uses a short excerpt. An existing nonblank title is preserved. Press `g` to refresh the list after a title is ready. MCP clients can read `title` and `location_name` through `get_overview`, `list_sessions` and `get_session`.
+
+**Closed sessions with no transcript are deleted automatically, including their audio.** This includes failed recognition with no saved words. A single nonblank passage, original or re-transcribed, keeps the recording. Active sessions are protected. Manual boundaries allow time for late finals. If the removed session was paused, Pear keeps the pause separately so a restart still honors it.
+
+For a one-time update of older recordings, run `pear-daemon maintain` to generate missing titles. Add `--prune-empty` to also remove closed sessions with no text and their audio. Make a SQLite backup first if you want to keep those recordings.
+
 ## Personal archive
 
-Press `/` to see sessions, newest first. The list shows the start time, duration, audio availability, segment count and title or opening words. Use ↑ and ↓ to select a session and ← and → to change pages. Press Enter to read the complete transcript in chronological order. Consecutive passages from the same speaker and source form paragraphs.
+Press `/` to see sessions, newest first. The list shows the start time, duration, audio availability, place and title or opening words. Select a row to see its segment count. Use ↑ and ↓ to select a session and ← and → to change pages. Press Enter to read the complete transcript in chronological order. Consecutive passages from the same speaker and source form paragraphs.
 
 - Use ↑ and ↓ or `j` and `k` to scroll. Use ← and →, Page Up and Page Down, or Space to page through the text. Home and End jump to the first and last page.
 - Press `c` to copy the entire displayed transcript version to the macOS clipboard. The plain text includes timestamps, speaker labels and input sources. Paragraphs keep their original flow at any terminal width.
@@ -68,7 +78,7 @@ Press `/` to see sessions, newest first. The list shows the start time, duration
 - Press `f` in the list or transcript to show the session recording in Finder. Pear mixes the available microphone and system audio into one time-aligned M4A on this Mac. The original tracks remain in SQLite. The first export may take a while. Later requests reuse the file until another block is saved. For an active session this includes only saved blocks. Sessions imported without audio have no file to reveal.
 - The generated file lives under `~/Library/Caches/Pear/Recordings/<session ID>/`. Copy it elsewhere to keep it independently. Pear can regenerate the cache and removes its generated recording when you delete the session.
 
-Press `/` in the list to search sessions by date, session ID, title, opening words or status. Tab switches to passage search across all sessions. Press Enter on a passage to read the conversation around the match. To find the word “budget” in system audio on a particular day, use the following query in the passage list.
+Press `/` in the list to search sessions by date, session ID, title, place, opening words or status. Tab switches to passage search across all sessions. Press Enter on a passage to read the conversation around the match. To find the word “budget” in system audio on a particular day, use the following query in the passage list.
 
 ```text
 budget from:2026-12-11 until:2026-12-12 source:sys
@@ -79,7 +89,7 @@ Time bounds include the start and exclude the end. Use local dates, local times 
 - On a completed session, `r` transcribes both available tracks locally. Uppercase `C` followed by typing `SEND` and Enter uploads the entire selected session to [Deepgram](https://developers.deepgram.com/reference/speech-to-text/listen-pre-recorded) for one transcription. Both actions preserve the original and add searchable passages outside the live feed. Each block is transcribed separately, so words near a block boundary may lose context.
 - Uppercase `D` followed by typing `DELETE` and Enter permanently removes that session, its passages and both tracks from the database. Active sessions and the current pause marker are protected. SQLite may reuse the freed space without shrinking the file.
 
-The archive lives at `~/Library/Application Support/Pear/pear.sqlite`. Each input goes to live recognition as PCM. A separate encoder stores mono AAC-LC at a target of 48 kbps per input in approximately 15-second M4A blocks. Two continuous inputs use about 43 MB per hour before overhead. Blocks become playable when saved. A normal pause or stop flushes the tail. A crash can lose the open block. No age, size or minimum-length rule deletes recordings. Monitor free space and back up the database using a SQLite-aware tool.
+The archive lives at `~/Library/Application Support/Pear/pear.sqlite`. Each input goes to live recognition as PCM. A separate encoder stores mono AAC-LC at a target of 48 kbps per input in approximately 15-second M4A blocks. Two continuous inputs use about 43 MB per hour before overhead. Blocks become playable when saved. A normal pause or stop flushes the tail. A crash can lose the open block. Recordings with text are kept until you delete them, regardless of their age or duration. Monitor free space and back up the database using a SQLite-aware tool.
 
 ## Follow a conversation over MCP
 

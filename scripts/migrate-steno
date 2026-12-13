@@ -36,7 +36,9 @@ def verify(old, new):
     check_database(new)
     counts = {}
     for table in TABLES:
-        sql = f"SELECT rowid, * FROM {table} ORDER BY rowid"
+        columns = [row[1] for row in old.execute(f"PRAGMA table_info({table})")]
+        names = ", ".join('"' + name.replace('"', '""') + '"' for name in columns)
+        sql = f"SELECT rowid, {names} FROM {table} ORDER BY rowid"
         counts[table] = 0
         for a, b in zip_longest(old.execute(sql), new.execute(sql)):
             require(a == b, f"Data mismatch in {table}.")

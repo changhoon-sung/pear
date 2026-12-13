@@ -188,6 +188,16 @@ func (m Model) renderTranscriptReader() string {
 	r := a.reader
 	p := a.rows[a.selected]
 	title := "TRANSCRIPT  ·  " + p.CapturedAt.Local().Format("Mon 02 Jan 2006  15:04") + "  ·  " + shortID(p.SessionID)
+	if p.Info != nil && (p.Info.Title != "" || p.Info.LocationName != "") {
+		title = "TRANSCRIPT"
+		if p.Info.Title != "" {
+			title += "  ·  " + p.Info.Title
+		}
+		if p.Info.LocationName != "" {
+			title += "  ·  " + p.Info.LocationName
+		}
+		title += "  ·  " + p.CapturedAt.Local().Format("Jan 2 15:04")
+	}
 	version := "Original"
 	if len(r.versions) > 0 && r.versions[r.index].Model != "live" {
 		v := r.versions[r.index]

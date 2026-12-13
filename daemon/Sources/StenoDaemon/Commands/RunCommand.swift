@@ -67,7 +67,10 @@ struct RunCommand: ParsableCommand {
                 // 3. Initialize database
                 let dbURL = dbPath.map { URL(fileURLWithPath: $0) } ?? DaemonPaths.databaseURL
                 let dbQueue = try DatabaseConfiguration.makeQueue(at: dbURL)
-                let repository = SQLiteTranscriptRepository(dbQueue: dbQueue)
+                let archive = AudioArchive(queue: dbQueue)
+                let repository = SQLiteTranscriptRepository(dbQueue: dbQueue) { id in
+                    SessionPlace.request(for: id, archive: archive)
+                }
 
                 // 4. Initialize services
                 let permissionService = SystemPermissionService()
@@ -129,7 +132,10 @@ struct RunCommand: ParsableCommand {
                     dedupCoordinator: dedupCoordinator,
                     dedupTriggerDebounce: .seconds(settings.dedupTriggerDebounceSeconds),
                     // Never apply legacy expiry or empty-session settings to the archive.
-                    archive: AudioArchive(queue: dbQueue),
+                    archive: archive,
+                    onSessionClosed: { id, wait in
+                        MaintainCommand.schedule(id, database: dbURL, waitForFinals: wait)
+                    },
                     reArmIdleOnWake: settings.reArmIdleOnWake,
                     // #62: real Layer-A availability gate (hardware + ASR asset).
                     // Tests default to the permissive `ReadyTranscriptionModelGate`.

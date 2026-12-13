@@ -7,11 +7,13 @@ import GRDB
 /// segments, and summaries.
 public actor SQLiteTranscriptRepository: TranscriptRepository {
     private let dbQueue: DatabaseQueue
+    private let onSessionOpened: @Sendable (UUID) -> Void
 
     /// Create a repository with the specified database queue.
     ///
     /// - Parameter dbQueue: A configured and migrated DatabaseQueue.
-    public init(dbQueue: DatabaseQueue) {
+    public init(dbQueue: DatabaseQueue, onSessionOpened: @escaping @Sendable (UUID) -> Void = { _ in }) {
+        self.onSessionOpened = onSessionOpened
         self.dbQueue = dbQueue
     }
 
@@ -30,6 +32,7 @@ public actor SQLiteTranscriptRepository: TranscriptRepository {
         try await dbQueue.write { db in
             try SessionRecord.from(session).insert(db)
         }
+        onSessionOpened(session.id)
 
         return session
     }
@@ -77,6 +80,7 @@ public actor SQLiteTranscriptRepository: TranscriptRepository {
             // Insert the new active session.
             try SessionRecord.from(session).insert(db)
         }
+        onSessionOpened(session.id)
 
         return session
     }
@@ -126,6 +130,7 @@ public actor SQLiteTranscriptRepository: TranscriptRepository {
         try await dbQueue.write { db in
             try SessionRecord.from(session).insert(db)
         }
+        onSessionOpened(session.id)
         return session
     }
 
@@ -135,17 +140,25 @@ public actor SQLiteTranscriptRepository: TranscriptRepository {
     /// the daemon was killed, and we must not surprise-resume into recording.
     public func mostRecentlyModifiedSession() async throws -> Session? {
         try await dbQueue.read { db in
-            try SessionRecord
-                .fetchAll(
-                    db,
-                    sql: """
-                        SELECT * FROM sessions
-                        ORDER BY COALESCE(endedAt, startedAt) DESC
-                        LIMIT 1
-                    """
-                )
-                .first?
-                .toDomain()
+            let latest = try SessionRecord.fetchOne(db, sql: """
+                SELECT * FROM sessions ORDER BY COALESCE(endedAt, startedAt) DESC, rowid DESC LIMIT 1
+                """)
+            // This method is used only to restore recording state. A pause
+            // detached from an empty session never appears in the archive.
+            if let pause = try Row.fetchOne(db, sql: "SELECT * FROM recording_pause") {
+                let stamp: Double = pause["paused_at"]
+                if latest == nil || stamp >= (latest?.endedAt ?? latest?.startedAt ?? 0) {
+                    guard let id = UUID(uuidString: pause["session_id"]) else {
+                        throw ArchiveError.invalidSelection
+                    }
+                    let expiry: Double? = pause["expires_at"]
+                    let date = Date(timeIntervalSince1970: stamp)
+                    return Session(id: id, locale: .current, startedAt: date, endedAt: date,
+                                   status: .completed, pauseExpiresAt: expiry.map(Date.init(timeIntervalSince1970:)),
+                                   pausedIndefinitely: pause["indefinite"])
+                }
+            }
+            return latest?.toDomain()
         }
     }
 
@@ -201,6 +214,7 @@ public actor SQLiteTranscriptRepository: TranscriptRepository {
             // Open the fresh active session inside the same transaction.
             try SessionRecord.from(fresh).insert(db)
         }
+        onSessionOpened(fresh.id)
 
         return fresh
     }
@@ -632,6 +646,7 @@ public actor SQLiteTranscriptRepository: TranscriptRepository {
 
     public func clearPauseState(sessionId: UUID) async throws {
         try await dbQueue.write { db in
+            try db.execute(sql: "DELETE FROM recording_pause WHERE session_id=?", arguments: [sessionId.uuidString])
             try db.execute(
                 sql: """
                     UPDATE sessions

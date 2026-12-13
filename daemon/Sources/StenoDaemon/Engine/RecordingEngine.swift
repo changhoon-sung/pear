@@ -93,6 +93,7 @@ public actor RecordingEngine {
     /// Resolved from `StenoSettings.retentionDays`.
     private let retentionDays: Int
     private let archive: AudioArchive?
+    private let onSessionClosed: @Sendable (UUID, Bool) -> Void
     private var captureTasks: [AudioSourceType: Task<Void, Never>] = [:]
 
     /// Sleep used by the U5 restart-with-backoff loop. Production passes
@@ -554,6 +555,7 @@ public actor RecordingEngine {
         emptySessionMinDurationSeconds: Double = 0,
         retentionDays: Int = 0,
         archive: AudioArchive? = nil,
+        onSessionClosed: @escaping @Sendable (UUID, Bool) -> Void = { _, _ in },
         reArmIdleOnWake: Bool = false,
         pauseTimer: PauseTimer? = nil,
         transcriptionGate: TranscriptionModelGate = ReadyTranscriptionModelGate(),
@@ -591,6 +593,7 @@ public actor RecordingEngine {
         self.emptySessionMinChars = archive == nil ? emptySessionMinChars : 0
         self.emptySessionMinDurationSeconds = archive == nil ? emptySessionMinDurationSeconds : 0
         self.archive = archive
+        self.onSessionClosed = onSessionClosed
         self.retentionDays = archive == nil ? retentionDays : 0
         self.pauseTimer = pauseTimer ?? PauseTimer()
         self.deviceEnumerator = deviceEnumerator
@@ -2779,7 +2782,7 @@ public actor RecordingEngine {
     /// device-change-rollover (U7), the daemon-start orphan sweep
     /// (U4 → `recoverOrphansAndAutoStart`), and the future U10 pause /
     /// resume / demarcate paths (those callers wire it themselves).
-    private func dedupAndMaybePrune(sessionId: UUID) async {
+    private func dedupAndMaybePrune(sessionId: UUID, waitForFinals: Bool = false) async {
         // 1. Cancel any in-flight debounced trigger for this session.
         pendingDedupTriggers[sessionId]?.cancel()
         pendingDedupTriggers[sessionId] = nil
@@ -2800,6 +2803,10 @@ public actor RecordingEngine {
             let outcome = await coordinator.runPass(sessionId: sessionId, holdForSystemAudio: false)
             await emitDuplicateMarkedEvents(sessionId: sessionId, pairs: outcome.markedPairs)
         }
+
+        // Pear checks for actual speech, never minimum length or duration.
+        // The older configurable thresholds below only apply without an archive.
+        onSessionClosed(sessionId, waitForFinals)
 
         // Pruner is "disabled" sentinel: both thresholds at 0 means tests
         // (or a config that wants the pruner off) skip the delete entirely.
@@ -3777,6 +3784,7 @@ public actor RecordingEngine {
         if let anchorId = pausedSessionId {
             do {
                 try await repository.clearPauseState(sessionId: anchorId)
+                onSessionClosed(anchorId, false)
             } catch {
                 // Best-effort — log transient. A failure here doesn't
                 // prevent the resume; the columns may simply re-trigger
@@ -3949,7 +3957,7 @@ public actor RecordingEngine {
         // Run dedup + prune on the just-closed session — same close-path
         // sequencing as `stop()`, `pause()`, sleep-rollover (U6), and
         // device-change-rollover (U7).
-        await dedupAndMaybePrune(sessionId: closing.id)
+        await dedupAndMaybePrune(sessionId: closing.id, waitForFinals: true)
 
         return fresh
     }

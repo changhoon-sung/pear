@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/jwulff/steno/internal/db"
@@ -86,7 +87,7 @@ func createTestDB(t *testing.T) *sql.DB {
 	}
 	d.SetMaxOpenConns(1)
 	schema := `
-		CREATE TABLE sessions (id TEXT PRIMARY KEY, locale TEXT NOT NULL, startedAt REAL NOT NULL, endedAt REAL, title TEXT, status TEXT NOT NULL DEFAULT 'active', createdAt REAL NOT NULL);
+		CREATE TABLE sessions (id TEXT PRIMARY KEY, locale TEXT NOT NULL, startedAt REAL NOT NULL, endedAt REAL, title TEXT, location_name TEXT, status TEXT NOT NULL DEFAULT 'active', createdAt REAL NOT NULL);
 		CREATE TABLE segments (id TEXT PRIMARY KEY, sessionId TEXT NOT NULL REFERENCES sessions(id), text TEXT NOT NULL, startedAt REAL NOT NULL, endedAt REAL NOT NULL, captured_at REAL, confidence REAL, sequenceNumber INTEGER NOT NULL, createdAt REAL NOT NULL, source TEXT NOT NULL DEFAULT 'microphone', duplicate_of TEXT, dedup_method TEXT, heal_marker TEXT, mic_peak_db REAL, speaker_id TEXT, UNIQUE(sessionId, sequenceNumber));
 		CREATE TABLE audio_chunks(id INTEGER PRIMARY KEY, session_id TEXT, source TEXT, captured_at REAL, duration REAL);
         CREATE TABLE archive_passages(id TEXT,chunk_id INTEGER,model TEXT,text TEXT,offset REAL,duration REAL);
@@ -105,7 +106,7 @@ func seedTestData(t *testing.T, d *sql.DB) {
 	t.Helper()
 	s1Start := 1710000000.0
 	s1End := s1Start + 3600
-	d.Exec(`INSERT INTO sessions (id, locale, startedAt, endedAt, title, status, createdAt) VALUES ('sess-1', 'en_US', ?, ?, 'Team Standup', 'completed', ?)`, s1Start, s1End, s1Start)
+	d.Exec(`INSERT INTO sessions (id, locale, startedAt, endedAt, title, location_name, status, createdAt) VALUES ('sess-1', 'en_US', ?, ?, 'Team Standup', 'Library', 'completed', ?)`, s1Start, s1End, s1Start)
 	for i := 1; i <= 10; i++ {
 		d.Exec(`INSERT INTO segments (id, sessionId, text, startedAt, endedAt, captured_at, confidence, sequenceNumber, createdAt, source) VALUES (?, 'sess-1', ?, ?, ?, ?, ?, ?, ?, 'microphone')`,
 			fmt.Sprintf("seg-1-%d", i), fmt.Sprintf("Segment %d from session one.", i),
@@ -391,5 +392,19 @@ func TestGetOverviewToolReportsActiveSessionLag(t *testing.T) {
 	if resp.ActiveSessionLag.SequenceFrontierLagSeconds != 20 {
 		t.Errorf("SequenceFrontierLagSeconds = %v, want 20",
 			resp.ActiveSessionLag.SequenceFrontierLagSeconds)
+	}
+}
+
+func TestSessionContextTools(t *testing.T) {
+	s := testServer(t)
+	for _, name := range []string{"get_overview", "list_sessions", "get_session"} {
+		args := map[string]any{}
+		if name == "get_session" {
+			args["session_id"] = "sess-1"
+		}
+		result := callTool(t, s, name, args)
+		if !strings.Contains(result, "Team Standup") || !strings.Contains(result, "location_name") || !strings.Contains(result, "Library") {
+			t.Fatalf("missing title or place in %s", name)
+		}
 	}
 }

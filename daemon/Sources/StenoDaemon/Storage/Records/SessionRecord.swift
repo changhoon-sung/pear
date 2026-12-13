@@ -10,6 +10,7 @@ struct SessionRecord: Codable, FetchableRecord, PersistableRecord {
     var startedAt: Double
     var endedAt: Double?
     var title: String?
+    var locationName: String?
     var status: String
     var createdAt: Double
 
@@ -31,6 +32,7 @@ struct SessionRecord: Codable, FetchableRecord, PersistableRecord {
 
     enum CodingKeys: String, CodingKey {
         case id, locale, startedAt, endedAt, title, status, createdAt
+        case locationName = "location_name"
         case lastDedupedSegmentSeq = "last_deduped_segment_seq"
         case pauseExpiresAt = "pause_expires_at"
         case pausedIndefinitely = "paused_indefinitely"
@@ -48,6 +50,7 @@ struct SessionRecord: Codable, FetchableRecord, PersistableRecord {
             startedAt: Date(timeIntervalSince1970: startedAt),
             endedAt: endedAt.map { Date(timeIntervalSince1970: $0) },
             title: title,
+            locationName: locationName,
             status: Session.Status(rawValue: status) ?? .active,
             lastDedupedSegmentSeq: lastDedupedSegmentSeq,
             pauseExpiresAt: pauseExpiresAt.map { Date(timeIntervalSince1970: $0) },
@@ -66,6 +69,7 @@ struct SessionRecord: Codable, FetchableRecord, PersistableRecord {
             startedAt: session.startedAt.timeIntervalSince1970,
             endedAt: session.endedAt?.timeIntervalSince1970,
             title: session.title,
+            locationName: session.locationName,
             status: session.status.rawValue,
             createdAt: Date().timeIntervalSince1970,
             lastDedupedSegmentSeq: session.lastDedupedSegmentSeq,

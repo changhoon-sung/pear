@@ -7,7 +7,7 @@ struct StenoDaemon: ParsableCommand {
         commandName: "pear-daemon",
         abstract: "Headless recording, transcription, and archive daemon for Pear",
         version: StenoVersion.current,
-        subcommands: [RunCommand.self, PrepareDatabaseCommand.self, ArchiveCommand.self, StatusCommand.self, InstallCommand.self, UninstallCommand.self],
+        subcommands: [RunCommand.self, PrepareDatabaseCommand.self, MaintainCommand.self, ArchiveCommand.self, StatusCommand.self, InstallCommand.self, UninstallCommand.self],
         defaultSubcommand: RunCommand.self
     )
 }

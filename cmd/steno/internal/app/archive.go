@@ -335,7 +335,7 @@ func (m Model) renderArchive() string {
 	}
 	mode, help := "Passages", "from:YYYY-MM-DD  until:YYYY-MM-DD  session:ID  speaker:ID  source:mic|sys"
 	if a.recordings {
-		mode, help = "Sessions", "  Date & time       Duration   Audio     Segments   Title / first words"
+		mode, help = "Sessions", "  Date & time       Duration   Audio  Location        Title / first words"
 	}
 	query := a.query
 	if a.editing {
@@ -368,7 +368,11 @@ func (m Model) renderArchive() string {
 				if info.Audio {
 					audio = "M4A"
 				}
-				line = fmt.Sprintf("%s  %-9s  %-8s  %-9d  %s", p.CapturedAt.Local().Format("2006-01-02 15:04"), duration, audio, info.Count, strings.Join(strings.Fields(p.Text), " "))
+				place := strings.Join(strings.Fields(info.LocationName), " ")
+				if place == "" {
+					place = "—"
+				}
+				line = fmt.Sprintf("%s  %-9s  %-5s  %s  %s", p.CapturedAt.Local().Format("2006-01-02 15:04"), duration, audio, padRight(truncateToWidth(place, 14), 14), strings.Join(strings.Fields(p.Text), " "))
 			}
 			line = truncateToWidth(line, max(1, m.width-3))
 			if i == a.selected {
@@ -381,7 +385,10 @@ func (m Model) renderArchive() string {
 		p := a.rows[a.selected]
 		label := "Session " + p.SessionID
 		if p.Info != nil {
-			label += " · " + p.Info.Status
+			label = fmt.Sprintf("%s · %d segments · Session %s", p.Info.Status, p.Info.Count, p.SessionID)
+			if p.Info.LocationName != "" {
+				label = p.Info.LocationName + " · " + label
+			}
 		} else {
 			label += " · " + p.CapturedAt.Local().Format(time.RFC3339)
 		}

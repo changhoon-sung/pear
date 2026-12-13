@@ -95,7 +95,7 @@ const (
 const firstLaunchMarkerFile = ".independent_archive_seen"
 
 // The first-launch banner can appear before the daemon reports its status.
-const firstLaunchBanner = "Audio and text stay on this Mac until you delete them. Cloud recognition requires explicit selection. Press p to pause for 30 min or Shift+P to pause indefinitely. Press any key to dismiss."
+const firstLaunchBanner = "Audio and text stay on this Mac by default. Sessions without transcripts are deleted with their audio. Cloud recognition is opt-in. Press p to pause for 30 min or Shift+P to pause indefinitely. Press any key to dismiss."
 
 // defaultPauseAutoResumeSeconds is what the TUI sends with `p` (the
 // short-press pause). 30 minutes — matches the daemon-side default in
@@ -176,6 +176,8 @@ type Model struct {
 
 	// The TUI automatically asks the daemon to run one real speaker-to-mic
 	// health pulse after it attaches to an active recording session.
+	healthPulseNotice          string
+	healthPulseFailure         string
 	healthPulseTriggered       bool
 	healthPulseRetryPending    bool
 	healthPulseRestartAttempts int
@@ -746,8 +748,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.healthPulseRetryPending {
 			m.healthPulseRetryPending = false
-			m.errorMessage = "Retrying health pulse..."
-			m.errorTransient = true
+			m.setHealthPulseNotice("Retrying health pulse...")
 			cmds = append(cmds, healthPulseCmd(m.client, false))
 		}
 		return m, tea.Batch(cmds...)
@@ -846,8 +847,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.healthPulseTriggered = true
 			m.healthPulseRetryPending = false
 			m.healthPulseRestartAttempts = 0
-			m.errorMessage = "Running health pulse..."
-			m.errorTransient = true
+			m.setHealthPulseNotice("Running health pulse...")
 			return m, healthPulseCmd(m.client, true)
 		}
 		return m, nil
@@ -865,7 +865,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.healthPulseRetryPending = true
 			m.connected = false
 			m.statusText = "Restarting daemon for health pulse..."
-			m.errorMessage = "Health pulse failed; restarting daemon once..."
+			m.healthPulseNotice = ""
+			m.healthPulseFailure = "Health pulse failed. Restarting daemon once..."
+			m.errorMessage = m.healthPulseFailure
 			m.errorTransient = true
 			if m.client != nil {
 				m.client.Close()
@@ -949,6 +951,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(cmd, readEventCmd(m.evClient))
 
 	case DaemonEventErrorMsg:
+		m.healthPulseNotice = ""
 		m.resetLevelMeters()
 		m.connected = false
 		m.connError = msg.Err.Error()
@@ -1014,6 +1017,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case SummaryLoadedMsg:
 		m.summaryText = msg.Content
+		return m, nil
+
+	case clearPulsePassedMsg:
+		if m.healthPulseNotice == pulsePassed {
+			m.healthPulseNotice = ""
+		}
 		return m, nil
 
 	case ClearTransientErrorMsg:
@@ -1529,24 +1538,37 @@ func (m *Model) handleEvent(ev daemon.Event) tea.Cmd {
 	return nil
 }
 
+const pulsePassed = "Health pulse passed"
+
+type clearPulsePassedMsg struct{}
+
+func (m *Model) setHealthPulseNotice(notice string) {
+	// Retrying a diagnostic may clear its own failure, never an independent capture error.
+	if m.healthPulseFailure != "" && m.errorMessage == m.healthPulseFailure {
+		m.errorMessage = ""
+		m.errorTransient = false
+	}
+	m.healthPulseFailure = ""
+	m.healthPulseNotice = notice
+}
+
 func (m *Model) applyHealthPulseResult(ok bool, message string) tea.Cmd {
 	if ok {
-		m.errorMessage = "Health pulse passed"
-		m.errorTransient = true
-		return clearTransientErrorCmd()
+		m.setHealthPulseNotice(pulsePassed)
+		return tea.Tick(5*time.Second, func(time.Time) tea.Msg { return clearPulsePassedMsg{} })
 	}
 
+	m.healthPulseNotice = ""
 	if message == "" {
 		message = "HEALTH_PULSE_FAILED"
 	}
 	m.engineStatus = StatusError
-	m.errorTransient = false
 	if m.errorMessage != message || m.errorTransient {
-		m.errorMessage = message
 		m.appendErrorHistory(message)
-		return nil
 	}
+	m.healthPulseFailure = message
 	m.errorMessage = message
+	m.errorTransient = false
 	return nil
 }
 
@@ -1726,8 +1748,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		m.healthPulseRetryPending = false
 		m.healthPulseRestartAttempts = 0
-		m.errorMessage = "Running health pulse..."
-		m.errorTransient = true
+		m.setHealthPulseNotice("Running health pulse...")
 		return m, healthPulseCmd(m.client, true)
 
 	case KeySystemAudio:
@@ -1896,8 +1917,13 @@ func (m Model) View() string {
 	// per-error message is visible inside it, not duplicated below).
 	if m.showErrorModal {
 		sections = append(sections, m.renderErrorModal())
-	} else if m.errorMessage != "" {
-		sections = append(sections, m.renderErrorBar())
+	} else {
+		if m.healthPulseNotice != "" {
+			sections = append(sections, ui.HeaderStyle.Render(m.healthPulseNotice))
+		}
+		if m.errorMessage != "" {
+			sections = append(sections, m.renderErrorBar())
+		}
 	}
 
 	// Footer

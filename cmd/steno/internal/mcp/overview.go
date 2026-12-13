@@ -45,11 +45,12 @@ type overviewResponse struct {
 }
 
 type sessionBrief struct {
-	ID        string  `json:"id"`
-	Title     string  `json:"title,omitempty"`
-	Status    string  `json:"status"`
-	StartedAt string  `json:"started_at"`
-	EndedAt   *string `json:"ended_at,omitempty"`
+	ID           string  `json:"id"`
+	Title        string  `json:"title,omitempty"`
+	LocationName string  `json:"location_name,omitempty"`
+	Status       string  `json:"status"`
+	StartedAt    string  `json:"started_at"`
+	EndedAt      *string `json:"ended_at,omitempty"`
 }
 
 type sessionWithCountsBrief struct {
@@ -98,10 +99,11 @@ func formatOverview(o *db.Overview, activeLag *db.SessionLag) overviewResponse {
 
 func formatSessionBrief(s *db.Session) *sessionBrief {
 	b := &sessionBrief{
-		ID:        s.ID,
-		Title:     s.Title,
-		Status:    s.Status,
-		StartedAt: s.StartedAt.Format(time.RFC3339),
+		ID:           s.ID,
+		Title:        s.Title,
+		LocationName: s.LocationName,
+		Status:       s.Status,
+		StartedAt:    s.StartedAt.Format(time.RFC3339),
 	}
 	if s.EndedAt != nil {
 		e := s.EndedAt.Format(time.RFC3339)

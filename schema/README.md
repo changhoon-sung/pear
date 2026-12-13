@@ -24,12 +24,17 @@ explicitly via `PRAGMA journal_mode = WAL` in `DatabaseConfiguration.prepareData
 | locale                    | TEXT    | NO       |         | e.g. "en_US"                                                           |
 | startedAt                 | REAL    | NO       |         | Unix timestamp                                                         |
 | endedAt                   | REAL    | YES      | NULL    | NULL if active                                                         |
-| title                     | TEXT    | YES      | NULL    | Optional user-assigned title                                           |
+| title                     | TEXT    | YES      | NULL    | User-assigned or generated locally when the session closes              |
+| location_name             | TEXT    | YES      | NULL    | Place or city from the session start, when available                    |
 | status                    | TEXT    | NO       | 'active'| "active", "completed", "interrupted"                                   |
 | createdAt                 | REAL    | NO       |         | Unix timestamp                                                         |
 | last_deduped_segment_seq  | INTEGER | NO       | 0       | Cursor advanced by `DedupCoordinator` (U11). Highest mic-seg seq evaluated. |
 | pause_expires_at          | REAL    | YES      | NULL    | Wall-clock expiry of a timed pause; NULL when not paused or paused indefinitely. |
 | paused_indefinitely       | INTEGER | NO       | 0       | `1` = pause has no auto-resume (privacy-critical disambiguator); `0` = either not paused or auto-resume governed by `pause_expires_at`. |
+
+### recording_pause
+
+One optional row keeps the current pause when the corresponding empty session is deleted. Its session ID is a resume token independent of the sessions table. The start of the pause, its expiration time and the indefinite flag preserve the same resume behavior across restarts. This table contains no speech, audio or location.
 
 ### segments
 
@@ -205,3 +210,5 @@ Migrations are managed by GRDB in the daemon. Other components should treat the 
 7. `20260730_001_segment_captured_at` — adds `captured_at` (wall-clock audio capture time, recovered from the analyzer frame timeline) to segments, backfills it from `startedAt` for prior rows, and adds the `idx_segments_session_captured` partial index so the default transcript read — now ordered on the capture axis (#85) — does not sort a long session's rows on every query. Nullable with a full backfill, so no reader breaks.
 8. `20261212_001_independent_feed` adds the commit cursor and insert trigger.
 9. `20261212_002_audio_archive` adds audio blocks, revisions and search indexes.
+10. `20261212_003_session_place` adds the optional session place name.
+11. `20261212_004_recording_pause` preserves the current pause separately when its empty session is removed.

@@ -41,6 +41,7 @@ func TestSessionArchiveAndTranscript(t *testing.T) {
 	    CREATE TABLE archive_passages(id TEXT,chunk_id INTEGER,model TEXT,text TEXT,offset REAL,created_at REAL);
 	    INSERT INTO audio_chunks VALUES(1,'sess-2','systemAudio',100);
 	    INSERT INTO archive_passages VALUES ('r1',1,'local','revised',0,1001),('r2',1,'local','revision two',0,1002);
+	    UPDATE sessions SET location_name='Union Station' WHERE id='sess-2';
 	    UPDATE segments SET captured_at=1 WHERE id='seg-2-3';
 	    UPDATE segments SET duplicate_of='seg-2-3' WHERE id='seg-2-2';`)
 	if err != nil {
@@ -51,7 +52,7 @@ func TestSessionArchiveAndTranscript(t *testing.T) {
 	if err != nil || len(rows) != 3 || rows[0].SessionID != "sess-2" || !rows[0].Info.Audio || rows[1].Info.Audio || rows[0].Info.Count != 2 || rows[1].Info.Count != 10 {
 		t.Fatalf("sessions: %+v %v", rows, err)
 	}
-	for _, q := range []string{"active", "Active session segment 3."} {
+	for _, q := range []string{"active", "Active session segment 3.", "station"} {
 		matches, err := s.Archive(ArchiveFilter{Recordings: true, Query: q}, 50, 0)
 		if err != nil || len(matches) != 1 || matches[0].SessionID != "sess-2" {
 			t.Fatalf("session search %q: %v %v", q, matches, err)

@@ -260,6 +260,22 @@ public enum DatabaseConfiguration {
                 """)
         }
 
+        migrator.registerMigration("20261212_003_session_place") { db in
+            try db.execute(sql: "ALTER TABLE sessions ADD COLUMN location_name TEXT")
+        }
+
+        migrator.registerMigration("20261212_004_recording_pause") { db in
+            // An empty session can be removed without forgetting a user pause.
+            // This marker deliberately has no foreign key to the deleted audio.
+            try db.execute(sql: """
+                CREATE TABLE recording_pause (
+                    singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
+                    session_id TEXT NOT NULL, paused_at REAL NOT NULL,
+                    expires_at REAL, indefinite INTEGER NOT NULL
+                )
+                """)
+        }
+
         return migrator
     }
 }

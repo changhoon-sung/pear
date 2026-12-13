@@ -14,8 +14,9 @@ public struct Session: Sendable, Codable, Identifiable, Equatable {
     /// When the session ended (nil if still active).
     public var endedAt: Date?
 
-    /// Optional user-assigned title for the session.
+    /// Optional user-assigned or locally generated title for the session.
     public var title: String?
+    public var locationName: String?
 
     /// Current status of the session.
     public var status: Status
@@ -51,6 +52,7 @@ public struct Session: Sendable, Codable, Identifiable, Equatable {
         startedAt: Date = Date(),
         endedAt: Date? = nil,
         title: String? = nil,
+        locationName: String? = nil,
         status: Status = .active,
         lastDedupedSegmentSeq: Int = 0,
         pauseExpiresAt: Date? = nil,
@@ -61,6 +63,7 @@ public struct Session: Sendable, Codable, Identifiable, Equatable {
         self.startedAt = startedAt
         self.endedAt = endedAt
         self.title = title
+        self.locationName = locationName
         self.status = status
         self.lastDedupedSegmentSeq = lastDedupedSegmentSeq
         self.pauseExpiresAt = pauseExpiresAt

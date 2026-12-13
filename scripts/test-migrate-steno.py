@@ -20,6 +20,8 @@ class MigrationTest(unittest.TestCase):
         self.addCleanup(db.close)
         # Simulate the last Steno schema with uncheckpointed records in the WAL.
         db.executescript("""
+            DROP TABLE recording_pause;
+            ALTER TABLE sessions DROP COLUMN location_name;
             DROP TRIGGER publish_final;
             DROP TABLE transcript_feed;
             DROP TABLE archive_passages;

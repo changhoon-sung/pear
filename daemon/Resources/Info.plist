@@ -10,6 +10,10 @@
     <string>0.1.0</string>
     <key>CFBundleShortVersionString</key>
     <string>0.1.0</string>
+    <key>NSLocationUsageDescription</key>
+    <string>Pear checks your location once when a session starts to save a place name with the transcript.</string>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>Pear checks your location once when a session starts to save a place name with the transcript.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>Pear needs microphone access to transcribe speech in real-time.</string>
     <key>NSSpeechRecognitionUsageDescription</key>

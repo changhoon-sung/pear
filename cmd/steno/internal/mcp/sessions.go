@@ -13,7 +13,7 @@ import (
 func registerSessions(s *server.MCPServer, store *db.Store) {
 	// list_sessions
 	listTool := mcp.NewTool("list_sessions",
-		mcp.WithDescription("List recording sessions with optional filters. Returns sessions ordered by start time (newest first) with segment/topic/summary counts."),
+		mcp.WithDescription("List recording sessions with optional filters. Returns sessions ordered by start time (newest first) with titles, place names when available, and segment/topic/summary counts."),
 		mcp.WithNumber("limit",
 			mcp.Description("Maximum number of sessions to return (default 20, max 100)"),
 		),
@@ -134,6 +134,7 @@ func formatLag(l *db.SessionLag) *lagBrief {
 type sessionDetailResponse struct {
 	ID           string        `json:"id"`
 	Title        string        `json:"title,omitempty"`
+	LocationName string        `json:"location_name,omitempty"`
 	Status       string        `json:"status"`
 	Locale       string        `json:"locale"`
 	StartedAt    string        `json:"started_at"`
@@ -166,6 +167,7 @@ func formatSessionDetail(s *db.Session, topics []db.Topic, summary *db.Summary, 
 	resp := sessionDetailResponse{
 		ID:           s.ID,
 		Title:        s.Title,
+		LocationName: s.LocationName,
 		Status:       s.Status,
 		Locale:       s.Locale,
 		StartedAt:    s.StartedAt.Format(time.RFC3339),

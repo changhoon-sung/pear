@@ -259,3 +259,16 @@ func TestCopyFullTranscriptUsesSelectedVersionWithoutWrapping(t *testing.T) {
 		t.Fatal("failed copy should be reported and allow retry")
 	}
 }
+
+func TestSessionContextVisibleInListAndReader(t *testing.T) {
+	m := New()
+	m.width, m.height = 90, 20
+	m.archive = archiveView{open: true, recordings: true, rows: []db.Passage{{SessionID: "fixture", Text: "Design review", Info: &db.SessionInfo{Title: "Design review", LocationName: "Library"}}}}
+	for _, reader := range []*transcriptReader{nil, {}} {
+		m.archive.reader = reader
+		view := m.View()
+		if !strings.Contains(view, "Library") || !strings.Contains(view, "Design review") {
+			t.Fatalf("missing session context: %s", view)
+		}
+	}
+}

@@ -26,6 +26,7 @@ func createTestDB(t *testing.T) *sql.DB {
 			startedAt REAL NOT NULL,
 			endedAt REAL,
 			title TEXT,
+			location_name TEXT,
 			status TEXT NOT NULL DEFAULT 'active',
 			createdAt REAL NOT NULL
 		);

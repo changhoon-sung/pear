@@ -62,23 +62,27 @@ extension AudioArchive {
     // Retain the pause anchor: deleting it could cause recording to resume on relaunch.
     func delete(session: UUID, recordingDirectory: URL = Self.recordingDirectory) async throws {
         try await queue.write { db in
-            try db.execute(sql: """
-                DELETE FROM sessions WHERE id=? AND status IN ('completed','interrupted')
-                    AND paused_indefinitely=0 AND pause_expires_at IS NULL
-                """, arguments: [session.uuidString])
-            guard db.changesCount == 1 else { throw ArchiveError.busy }
-            let cache = recordingDirectory.appendingPathComponent(session.uuidString, isDirectory: true)
-            // Finder exposes this directory. Never recursively delete unrelated files
-            // the user may have placed next to a generated recording.
-            let fm = FileManager.default
-            if fm.fileExists(atPath: cache.path) {
-                let files = try fm.contentsOfDirectory(at: cache, includingPropertiesForKeys: nil)
-                for file in files where file.lastPathComponent == ".snapshot" ||
-                    file.lastPathComponent.wholeMatch(of: /Pear \d{4}-\d{2}-\d{2} \d{2}\.\d{2}\.\d{2}\.m4a/) != nil {
-                    try fm.removeItem(at: file)
-                }
-                _ = rmdir(cache.path)
+            try Self.removeSession(session, in: db, recordingDirectory: recordingDirectory)
+        }
+    }
+
+    static func removeSession(_ session: UUID, in db: Database, recordingDirectory: URL) throws {
+        try db.execute(sql: """
+            DELETE FROM sessions WHERE id=? AND status IN ('completed','interrupted')
+                AND paused_indefinitely=0 AND pause_expires_at IS NULL
+            """, arguments: [session.uuidString])
+        guard db.changesCount == 1 else { throw ArchiveError.busy }
+        let cache = recordingDirectory.appendingPathComponent(session.uuidString, isDirectory: true)
+        // Finder exposes this directory. Never recursively delete unrelated files
+        // the user may have placed next to a generated recording.
+        let fm = FileManager.default
+        if fm.fileExists(atPath: cache.path) {
+            let files = try fm.contentsOfDirectory(at: cache, includingPropertiesForKeys: nil)
+            for file in files where file.lastPathComponent == ".snapshot" ||
+                file.lastPathComponent.wholeMatch(of: /Pear \d{4}-\d{2}-\d{2} \d{2}\.\d{2}\.\d{2}\.m4a/) != nil {
+                try fm.removeItem(at: file)
             }
+            _ = rmdir(cache.path)
         }
     }
 

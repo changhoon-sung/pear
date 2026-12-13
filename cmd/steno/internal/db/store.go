@@ -80,7 +80,7 @@ func (s *Store) GetOverview() (*Overview, error) {
 
 	// Recent sessions with counts (last 5)
 	recentRows, err := s.db.Query(`
-		SELECT id, locale, startedAt, endedAt, title, status, createdAt
+		SELECT id, locale, startedAt, endedAt, title, status, createdAt, COALESCE(location_name,'')
 		FROM sessions
 		ORDER BY startedAt DESC
 		LIMIT 5
@@ -118,7 +118,7 @@ func (s *Store) GetOverview() (*Overview, error) {
 
 // ListSessions returns sessions matching the given filters.
 func (s *Store) ListSessions(limit int, before, after *time.Time, status string) ([]SessionWithCounts, error) {
-	query := `SELECT id, locale, startedAt, endedAt, title, status, createdAt FROM sessions WHERE 1=1`
+	query := `SELECT id, locale, startedAt, endedAt, title, status, createdAt, COALESCE(location_name,'') FROM sessions WHERE 1=1`
 	var args []any
 
 	if status != "" {
@@ -169,7 +169,7 @@ func (s *Store) ListSessions(limit int, before, after *time.Time, status string)
 // GetSession returns a single session by ID.
 func (s *Store) GetSession(sessionID string) (*Session, error) {
 	row := s.db.QueryRow(`
-		SELECT id, locale, startedAt, endedAt, title, status, createdAt
+		SELECT id, locale, startedAt, endedAt, title, status, createdAt, COALESCE(location_name,'')
 		FROM sessions WHERE id = ?
 	`, sessionID)
 
@@ -179,7 +179,7 @@ func (s *Store) GetSession(sessionID string) (*Session, error) {
 	var title sql.NullString
 
 	if err := row.Scan(&sess.ID, &sess.Locale, &startedAt, &endedAt,
-		&title, &sess.Status, &createdAt); err != nil {
+		&title, &sess.Status, &createdAt, &sess.LocationName); err != nil {
 		if err == sql.ErrNoRows {
 			return nil, nil
 		}
@@ -202,7 +202,7 @@ func (s *Store) GetSession(sessionID string) (*Session, error) {
 // ActiveSession returns the most recent active session, if any.
 func (s *Store) ActiveSession() (*Session, error) {
 	row := s.db.QueryRow(`
-		SELECT id, locale, startedAt, endedAt, title, status, createdAt
+		SELECT id, locale, startedAt, endedAt, title, status, createdAt, COALESCE(location_name,'')
 		FROM sessions
 		WHERE status = 'active'
 		ORDER BY startedAt DESC
@@ -215,7 +215,7 @@ func (s *Store) ActiveSession() (*Session, error) {
 	var title sql.NullString
 
 	if err := row.Scan(&sess.ID, &sess.Locale, &startedAt, &endedAt,
-		&title, &sess.Status, &createdAt); err != nil {
+		&title, &sess.Status, &createdAt, &sess.LocationName); err != nil {
 		if err == sql.ErrNoRows {
 			return nil, nil
 		}
@@ -238,7 +238,7 @@ func (s *Store) ActiveSession() (*Session, error) {
 // LatestSession returns the most recent session regardless of status.
 func (s *Store) LatestSession() (*Session, error) {
 	row := s.db.QueryRow(`
-		SELECT id, locale, startedAt, endedAt, title, status, createdAt
+		SELECT id, locale, startedAt, endedAt, title, status, createdAt, COALESCE(location_name,'')
 		FROM sessions
 		ORDER BY startedAt DESC
 		LIMIT 1
@@ -250,7 +250,7 @@ func (s *Store) LatestSession() (*Session, error) {
 	var title sql.NullString
 
 	if err := row.Scan(&sess.ID, &sess.Locale, &startedAt, &endedAt,
-		&title, &sess.Status, &createdAt); err != nil {
+		&title, &sess.Status, &createdAt, &sess.LocationName); err != nil {
 		if err == sql.ErrNoRows {
 			return nil, nil
 		}
@@ -604,7 +604,7 @@ func scanSession(rows *sql.Rows) (Session, error) {
 	var title sql.NullString
 
 	if err := rows.Scan(&sess.ID, &sess.Locale, &startedAt, &endedAt,
-		&title, &sess.Status, &createdAt); err != nil {
+		&title, &sess.Status, &createdAt, &sess.LocationName); err != nil {
 		return sess, fmt.Errorf("scan session: %w", err)
 	}
 

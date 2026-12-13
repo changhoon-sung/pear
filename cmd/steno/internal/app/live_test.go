@@ -172,11 +172,12 @@ func TestHealthPulseEventPassedIsTransient(t *testing.T) {
 	ok := true
 	cmd := m.handleEvent(daemon.Event{Event: "health_pulse", HealthPulseOK: &ok})
 
-	if m.errorMessage != "Health pulse passed" {
-		t.Fatalf("errorMessage = %q, want Health pulse passed", m.errorMessage)
+	if m.healthPulseNotice != "Health pulse passed" || m.errorMessage != "" {
+		t.Fatalf("expected pass notice, got %q and error %q", m.healthPulseNotice, m.errorMessage)
 	}
-	if !m.errorTransient {
-		t.Fatalf("errorTransient = false, want true")
+	next, _ := m.Update(clearPulsePassedMsg{})
+	if next.(Model).healthPulseNotice != "" {
+		t.Fatal("success notice did not clear")
 	}
 	if cmd == nil {
 		t.Fatalf("cmd is nil, want transient clear command")
