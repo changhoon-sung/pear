@@ -13,6 +13,9 @@ public protocol TranscriptRepository: Sendable {
     /// - Returns: The created session.
     func createSession(locale: Locale) async throws -> Session
 
+    /// Change the language of an active session without rewriting its other metadata.
+    func updateSessionLocale(_ id: UUID, locale: Locale) async throws
+
     /// Mark any stranded `active` sessions as `interrupted` and atomically
     /// open a fresh active session. Both operations run inside a single
     /// SQLite transaction so concurrent writers (e.g. a willSleep handler)

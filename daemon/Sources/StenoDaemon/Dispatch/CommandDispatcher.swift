@@ -139,14 +139,7 @@ public actor CommandDispatcher {
         }
     }
 
-    /// Reconfigure capture sources or transcription language on the live
-    /// session. The TUI uses this for the engine picker.
-    /// The existing locale and device are preserved unless overridden.
-    ///
-    /// Implemented as stop + start so the daemon doesn't have to grow a
-    /// mid-flight capture-graph mutation path. The brief stop is tolerable
-    /// for an explicit user action; `start` persists the language and audio
-    /// choices so subsequent auto-starts restore them.
+    /// Live changes keep the active recording and its session identity.
     private func handleReconfigure(_ command: DaemonCommand) async -> DaemonResponse {
         guard let newSystemAudio = command.systemAudio else {
             return DaemonResponse.failure(
@@ -167,47 +160,18 @@ public actor CommandDispatcher {
                 return await handleStatus()
             } catch { return DaemonResponse.failure(error.localizedDescription) }
         }
-        let currentSession = await engine.currentSession
-        let currentDevice = await engine.currentDevice
-        let locale: Locale
-        if let localeId = command.locale {
-            locale = Locale(identifier: localeId)
-        } else if let sessionLocale = currentSession?.locale {
-            locale = sessionLocale
-        } else {
-            locale = .current
-        }
-
-        // Validate before interrupting local capture. A missing model field
-        // always means local, even after a previous cloud session.
+        // Cloud capture always requires an explicit selection.
         guard let selected = RecognitionModel(rawValue: command.recognitionModel ?? "local") else {
             return DaemonResponse.failure("Unknown recognition model")
         }
-        do { try await engine.validateModel(selected) }
-        catch { return DaemonResponse.failure(error.localizedDescription) }
-        let previousMode = await engine.lowLatencyTranscription
-        await engine.stop()
         do {
-            try await engine.configureLowLatency(command.lowLatencyTranscription ?? previousMode)
-            let session = try await engine.start(
-                locale: locale,
-                device: command.device ?? currentDevice,
-                systemAudio: newSystemAudio,
-                model: selected
+            try await engine.reconfigure(
+                locale: command.locale.map { Locale(identifier: $0) },
+                device: command.device, systemAudio: newSystemAudio, model: selected,
+                fast: command.lowLatencyTranscription
             )
-            return DaemonResponse(
-                ok: true,
-                sessionId: session.id.uuidString,
-                recording: true,
-                status: "recording",
-                device: command.device ?? currentDevice,
-                systemAudio: newSystemAudio,
-                locale: session.locale.identifier(.bcp47),
-                recognitionModel: await engine.recognitionModel.rawValue,
-                lowLatencyTranscription: await engine.lowLatencyTranscription
-            )
+            return await handleStatus()
         } catch {
-            try? await engine.configureLowLatency(previousMode)
             return DaemonResponse.failure(error.localizedDescription)
         }
     }

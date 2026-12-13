@@ -29,7 +29,45 @@ struct LocalReplayTests {
             delegate: delegate, archive: AudioArchive(queue: queue),
             lowLatencyTranscription: true)
         let locale = ProcessInfo.processInfo.environment["PEAR_REPLAY_LOCALE"] ?? "en-US"
-        _ = try await engine.start(locale: Locale(identifier: locale))
+        let session = try await engine.start(locale: Locale(identifier: locale))
+        var beforeSwitch = 0
+        try await play(file, through: sources)
+        if ProcessInfo.processInfo.environment["PEAR_REPLAY_SWITCH"] == "1" {
+            try await engine.reconfigure(locale: nil, device: nil, systemAudio: false, model: .local, fast: false)
+            #expect(await engine.currentSession?.id == session.id)
+            #expect(sources.micCreateCount == 1)
+            beforeSwitch = await delegate.finalizedSegments.count
+            #expect(beforeSwitch > 0)
+            file.framePosition = 0
+            try await play(file, through: sources)
+        }
+        let previews = await delegate.partialTexts
+        await engine.stop()
+        let finals = await delegate.finalizedSegments
+        #expect(previews.contains { !$0.0.isEmpty })
+        // The last utterance can finalize during the explicit stop.
+        #expect(finals.count > beforeSwitch)
+        #expect(finals.allSatisfy { $0.sessionId == session.id })
+        if beforeSwitch > 0, let later = finals.dropFirst(beforeSwitch).first {
+            #expect((later.audioStart ?? 0) >= Double(file.length) / file.processingFormat.sampleRate)
+        }
+        let feed = try await queue.read { db in
+            try String.fetchAll(db, sql: """
+                SELECT s.text FROM transcript_feed f JOIN segments s ON s.id=f.segment_id ORDER BY f.cursor
+                """)
+        }
+        #expect(feed == finals.map(\.text))
+        for segment in finals {
+            if let start = segment.audioStart, let end = segment.audioEnd {
+                let lag = segment.createdAt.timeIntervalSince(segment.capturedAt) - (end - start)
+                print("Replay estimate from audio end to segment creation: \(Int(lag * 1000)) ms")
+            }
+            let clips = try await AudioArchive(queue: queue).clips(for: segment.id)
+            #expect(!clips.isEmpty)
+        }
+    }
+
+    @MainActor private func play(_ file: AVAudioFile, through sources: MockAudioSourceFactory) async throws {
         let clock = ContinuousClock()
         var next = clock.now
         var silence = 30
@@ -46,25 +84,6 @@ struct LocalReplayTests {
             next += .seconds(Double(buffer.frameLength) / 16000)
             try await clock.sleep(until: next)
             sources.emitMicBuffer(buffer)
-        }
-        let previews = await delegate.partialTexts
-        await engine.stop()
-        let finals = await delegate.finalizedSegments
-        #expect(previews.contains { !$0.0.isEmpty })
-        #expect(!finals.isEmpty)
-        let feed = try await queue.read { db in
-            try String.fetchAll(db, sql: """
-                SELECT s.text FROM transcript_feed f JOIN segments s ON s.id=f.segment_id ORDER BY f.cursor
-                """)
-        }
-        #expect(feed == finals.map(\.text))
-        for segment in finals {
-            if let start = segment.audioStart, let end = segment.audioEnd {
-                let lag = segment.createdAt.timeIntervalSince(segment.capturedAt) - (end - start)
-                print("Replay estimate from audio end to segment creation: \(Int(lag * 1000)) ms")
-            }
-            let clips = try await AudioArchive(queue: queue).clips(for: segment.id)
-            #expect(!clips.isEmpty)
         }
     }
 }

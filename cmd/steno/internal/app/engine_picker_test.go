@@ -31,6 +31,9 @@ func TestLiveEnginePickerHasColumnsAndNoCloudShortcut(t *testing.T) {
 		t.Fatal("e must open the engine picker")
 	}
 	view := ansi.Strip(next.View())
+	if strings.Contains(strings.ToLower(view), "new session") {
+		t.Fatal("changing settings should not announce a session boundary")
+	}
 	for _, word := range []string{"Backend", "Mode", "Language", "Input", "Apple Speech", "Deepgram Nova-3", "Fast preview", "Accurate", "English", "한국어", "Mic only", "Mic + system"} {
 		if !strings.Contains(view, word) {
 			t.Errorf("missing %s in %s", word, view)
@@ -84,9 +87,11 @@ func TestEngineCloudRequiresConfirmation(t *testing.T) {
 }
 
 func TestEnginePickerAppliesOneRequestAndWaitsForAcknowledgement(t *testing.T) {
-	m, received, cleanup := modelWithCommandCapture(t, `{"ok":true,"sessionId":"new","recognitionModel":"local","lowLatencyTranscription":false,"locale":"ko-KR","systemAudio":true,"status":"recording","recording":true}`+"\n")
+	m, received, cleanup := modelWithCommandCapture(t, `{"ok":true,"sessionId":"old","recognitionModel":"local","lowLatencyTranscription":false,"locale":"ko-KR","systemAudio":true,"status":"recording","recording":true}`+"\n")
 	defer cleanup()
 	m.recording, m.engineStatus, m.sessionID = true, StatusRecording, "old"
+	m.entries = []TranscriptEntry{{Text: "before"}}
+	m.speakerOrder = []string{"alice"}
 	m.lowLatencySupported, m.lowLatencyTranscription, m.locale = true, true, "en-US"
 	for _, key := range []tea.KeyMsg{engineKey("e"), {Type: tea.KeyRight}, {Type: tea.KeyDown}, {Type: tea.KeyTab}, {Type: tea.KeyDown}, {Type: tea.KeyRight}, {Type: tea.KeyDown}} {
 		next, cmd := pickerKey(m, key)
@@ -107,8 +112,11 @@ func TestEnginePickerAppliesOneRequestAndWaitsForAcknowledgement(t *testing.T) {
 	if request.Cmd != "reconfigure" || request.RecognitionModel != "local" || request.LowLatencyTranscription == nil || *request.LowLatencyTranscription || request.Locale != "ko-KR" || request.SystemAudio == nil || !*request.SystemAudio {
 		t.Fatalf("bad request: %+v", request)
 	}
-	if updated.modePending || updated.locale != "ko-KR" || updated.lowLatencyTranscription || !updated.systemAudio || updated.sessionID != "new" || len(updated.entries) != 1 || !updated.entries[0].IsBoundary {
-		t.Fatal("missing confirmed settings or session boundary")
+	if updated.modePending || updated.locale != "ko-KR" || updated.lowLatencyTranscription || !updated.systemAudio || updated.sessionID != "old" {
+		t.Fatal("settings must apply to the active session")
+	}
+	if len(updated.entries) != 1 || updated.entries[0].Text != "before" || len(updated.speakerOrder) != 1 || updated.speakerOrder[0] != "alice" {
+		t.Fatal("changing the engine reset the transcript or speaker order")
 	}
 }
 
@@ -158,11 +166,15 @@ func TestEngineConsentDoesNotSurviveDisconnect(t *testing.T) {
 func TestAudioShortcutSwitchesOnAcknowledgement(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
 		response, _ := json.Marshal(daemon.Response{OK: true, Recording: daemon.BoolPtr(true), Status: "recording",
-			SessionID: "next", RecognitionModel: "local", LowLatencyTranscription: daemon.BoolPtr(true),
+			SessionID: "current", RecognitionModel: "local", LowLatencyTranscription: daemon.BoolPtr(true),
 			Locale: "ko-KR", SystemAudio: daemon.BoolPtr(!enabled)})
 		m, received, cleanup := modelWithCommandCapture(t, string(response)+"\n")
 		defer cleanup()
 		m.recording, m.engineStatus, m.sessionID = true, StatusRecording, "current"
+		m.partials = map[string]string{"microphone": "still speaking"}
+		if enabled {
+			m.partials["systemAudio"] = "system preview"
+		}
 		m.lowLatencySupported, m.lowLatencyTranscription, m.locale, m.systemAudio = true, true, "ko-KR", enabled
 		m, cmd := pickerKey(m, engineKey("a"))
 		if cmd == nil || !m.modePending || m.systemAudio != enabled {
@@ -180,8 +192,11 @@ func TestAudioShortcutSwitchesOnAcknowledgement(t *testing.T) {
 			req.LowLatencyTranscription == nil || !*req.LowLatencyTranscription || req.Locale != "" {
 			t.Fatalf("wrong request: %+v", req)
 		}
-		if m.systemAudio == enabled || m.modePending || m.locale != "ko-KR" || m.sessionID != "next" || len(m.entries) != 1 || !m.entries[0].IsBoundary {
-			t.Fatal("missing confirmed input or session boundary")
+		if m.systemAudio == enabled || m.modePending || m.locale != "ko-KR" || m.sessionID != "current" || len(m.entries) != 0 {
+			t.Fatal("changing inputs must preserve the session")
+		}
+		if m.partials["microphone"] != "still speaking" || m.partials["systemAudio"] != "" {
+			t.Fatal("changing inputs should only clear the disabled source")
 		}
 		m, _ = pickerKey(m, engineKey("e"))
 		if m.enginePicker.draft.system != m.systemAudio {

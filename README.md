@@ -63,9 +63,9 @@ Discard applies only to the current live or paused session. With no current targ
 
 ### Engine selection
 
-During live recording, press `a` to switch audio inputs and start a new session with the same engine and language. The footer shows the current input after the daemon confirms the change. While paused, press `p` to resume before switching. With Deepgram, review the new inputs and press uppercase `Y` to confirm or Esc to cancel.
+During live recording, press `a` to toggle system audio while the microphone keeps recording in the same session. The footer shows the current input after the daemon confirms the change. While paused, press `p` to resume before switching. With Deepgram, review the new inputs and press uppercase `Y` to confirm or Esc to cancel.
 
-Press `e` for a side-by-side view of the current choices. Move between columns with ← and → or Tab. Use ↑ and ↓ to choose an option. Enter applies all changes in one reconfiguration and starts a new session. Esc cancels without changing capture. Applying an unchanged selection leaves the session intact.
+Press `e` for a side-by-side view of the current choices. Move between columns with ← and → or Tab. Use ↑ and ↓ to choose an option. Enter applies the changes to the current session. Esc cancels without changing capture. Switching the backend, recognition mode or language keeps earlier audio and text in the same archive entry. Only new audio goes to the selected backend. The session stores the last selected language. Use Shift+N for a separate session.
 
 Both Apple Speech modes run on this Mac. Deepgram Nova-3 streams audio to Deepgram and publishes only provider-confirmed final segments. Its streaming mode is fixed. Language and input are selectable for both engines.
 

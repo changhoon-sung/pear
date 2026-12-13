@@ -37,6 +37,14 @@ public actor SQLiteTranscriptRepository: TranscriptRepository {
         return session
     }
 
+    public func updateSessionLocale(_ id: UUID, locale: Locale) async throws {
+        try await dbQueue.write { db in
+            try db.execute(sql: "UPDATE sessions SET locale = ? WHERE id = ? AND status = 'active'",
+                           arguments: [locale.identifier, id.uuidString])
+            guard db.changesCount == 1 else { throw RecordingEngineError.notRecording }
+        }
+    }
+
     public func recoverOrphansAndOpenFresh(locale: Locale) async throws -> Session {
         // Atomic sweep + insert in a single GRDB write transaction.
         //

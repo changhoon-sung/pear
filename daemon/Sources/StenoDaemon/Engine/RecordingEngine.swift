@@ -54,8 +54,10 @@ public actor RecordingEngine {
         return localFactory
     }
 
-    func validateModel(_ model: RecognitionModel) throws {
-        if model == .nova3 && cloudFactory == nil { throw ArchiveError.missingKey }
+    private func factory(for model: RecognitionModel) throws -> SpeechRecognizerFactory {
+        if model == .local { return localFactory }
+        guard let cloudFactory else { throw ArchiveError.missingKey }
+        return cloudFactory
     }
 
     /// Layer-A availability + ASR-asset gate (#62). Checked once before the
@@ -94,6 +96,9 @@ public actor RecordingEngine {
     private let retentionDays: Int
     private let archive: AudioArchive?
     private let onSessionClosed: @Sendable (UUID, Bool) -> Void
+    private var recognitionFeeds: [AudioSourceType: RecognitionFeed] = [:]
+    private var switchingSources = Set<AudioSourceType>()
+    private var switchWaiters: [CheckedContinuation<Void, Never>] = []
     private var captureTasks: [AudioSourceType: Task<Void, Never>] = [:]
 
     /// Sleep used by the U5 restart-with-backoff loop. Production passes
@@ -198,6 +203,8 @@ public actor RecordingEngine {
     /// survive a transcription backlog — unlike `result.timestamp`, which is
     /// stamped when the result is finally emitted.
     private var analyzerStartWallClock: [AudioSourceType: Date] = [:]
+    /// The ring buffer clock only advances while this input is enabled.
+    private var priorTrackDuration: [AudioSourceType: TimeInterval] = [:]
     private var lastLevelEmitTime: Date = .distantPast
     private var pendingMicLevel: Float = 0
     private var pendingSystemLevel: Float = 0
@@ -660,7 +667,7 @@ public actor RecordingEngine {
         }
         lifecycleGeneration += 1
 
-        try validateModel(model)
+        _ = try factory(for: model)
         recognitionModel = model
 
         // Reset backoff state on every entry into `.starting`. This is
@@ -812,7 +819,7 @@ public actor RecordingEngine {
             lastMicFormat = format
 
             // Wrap buffer stream to compute mic levels as buffers pass through
-            let micBuffers = tappedStream(buffers, isMic: true)
+            let micBuffers = tappedStream(buffers, format: format, isMic: true)
 
             // Start level throttle (emits audioLevel events at 10Hz)
             startLevelThrottle()
@@ -821,18 +828,7 @@ public actor RecordingEngine {
             startDiarizationScheduler()
 
             let recognizer = try await speechRecognizerFactory.makeRecognizer(locale: locale, format: format, source: .microphone, fastResults: lowLatencyTranscription)
-            micRecognizerHandle = recognizer
-
-            let results = recognizer.transcribe(buffers: micBuffers)
-            recognizerTask = Task { [weak self] in
-                do {
-                    for try await result in results {
-                        await self?.handleRecognizerResult(result)
-                    }
-                } catch {
-                    await self?.handleRecognizerError(error, source: .microphone)
-                }
-            }
+            attach(recognizer, to: .microphone, buffers: micBuffers)
         } catch {
             await cleanup()
             await setStatus(.error)
@@ -1105,6 +1101,7 @@ public actor RecordingEngine {
     }
 
     private func stopCurrentSession(discarding target: UUID?) async -> UUID? {
+        await waitForSwitch()
         lifecycleCommandsInFlight += 1
         defer { lifecycleCommandsInFlight -= 1 }
 
@@ -1247,6 +1244,7 @@ public actor RecordingEngine {
     /// a synthetic health path. This restarts the mic pipeline and, when
     /// system audio is enabled and not parked for no-display, the sys pipeline.
     public func restartCaptureForHealthPulse(reason: String) async throws {
+        await waitForSwitch()
         guard status == .recording || status == .recovering || status == .error else {
             throw RecordingEngineError.notRecording
         }
@@ -1441,6 +1439,7 @@ public actor RecordingEngine {
     // Stop finishes the source stream. Drain its PCM tail before releasing
     // the session, even if the recognizer was cancelled or never emitted.
     private func drainCapture(_ source: AudioSourceType) async {
+        recognitionFeeds.removeValue(forKey: source)
         let task = captureTasks.removeValue(forKey: source)
         await task?.value
     }
@@ -1457,7 +1456,7 @@ public actor RecordingEngine {
     /// Falls back to the emission timestamp when the recognizer reported no
     /// valid audio range — the mock recognizer, or an invalid `CMTimeRange` —
     /// which is the behavior everything had before this existed.
-    private func capturedAt(for result: RecognizerResult) -> Date {
+    private func capturedAt(for result: RecognizerResult, offset: TimeInterval) -> Date {
         guard let audioStart = result.audioStartSeconds,
               let analyzerStart = analyzerStartWallClock[result.source] else {
             return result.timestamp
@@ -1471,10 +1470,10 @@ public actor RecordingEngine {
         // last drop and slightly over-corrects one that straddles a drop. The
         // alternative is unbounded drift, and shedding is opt-in.
         let shed = cumulativeShedSeconds[result.source] ?? 0
-        return analyzerStart.addingTimeInterval(audioStart + shed)
+        return analyzerStart.addingTimeInterval(offset + audioStart + shed)
     }
 
-    private func handleRecognizerResult(_ result: RecognizerResult) async {
+    private func handleRecognizerResult(_ result: RecognizerResult, offset: TimeInterval) async {
         guard let session = currentSession else { return }
 
         if result.isFinal {
@@ -1495,7 +1494,7 @@ public actor RecordingEngine {
             // below, ordering, dedup windows, lag — uses this rather than
             // `result.timestamp`, which is when the recognizer got around to
             // emitting it.
-            let audioTime = capturedAt(for: result)
+            let audioTime = capturedAt(for: result, offset: offset)
 
             // U10 demarcate timestamp routing: a finalized segment whose
             // audio-frame `startedAt` precedes the demarcate moment T is
@@ -1574,8 +1573,9 @@ public actor RecordingEngine {
             if let start = result.audioStartSeconds,
                 let duration = result.audioDurationSeconds,
                 duration > 0 {
-                audioStart = start
-                audioEnd = start + duration
+                let position = (priorTrackDuration[result.source] ?? 0) + offset + start
+                audioStart = position
+                audioEnd = position + duration
             } else {
                 audioStart = nil
                 audioEnd = nil
@@ -1683,6 +1683,7 @@ public actor RecordingEngine {
     /// silently ignored — only genuine recognizer failures should
     /// trigger a fresh restart attempt.
     private func handleRecognizerError(_ error: Error, source: AudioSourceType) async {
+        if switchingSources.contains(source) { return }
         let message = error.localizedDescription
         let isCancellation = (error is CancellationError)
             || message.lowercased().contains("cancel")
@@ -1868,25 +1869,14 @@ public actor RecordingEngine {
             // restart may have landed on a new default-input device.
             lastDeviceUID = captureDeviceUID(observed: deviceUIDProvider())
 
-            let micBuffers = tappedStream(buffers, isMic: true)
+            let micBuffers = tappedStream(buffers, format: format, isMic: true)
             let recognizer = try await speechRecognizerFactory.makeRecognizer(
                 locale: currentLocale,
                 format: format,
                 source: .microphone,
                 fastResults: lowLatencyTranscription
             )
-            micRecognizerHandle = recognizer
-
-            let results = recognizer.transcribe(buffers: micBuffers)
-            recognizerTask = Task { [weak self] in
-                do {
-                    for try await result in results {
-                        await self?.handleRecognizerResult(result)
-                    }
-                } catch {
-                    await self?.handleRecognizerError(error, source: .microphone)
-                }
-            }
+            attach(recognizer, to: .microphone, buffers: micBuffers)
 
             // Successful rebuild. Compute gap, stage heal marker, mark
             // restart-time for backoff reset.
@@ -1993,25 +1983,14 @@ public actor RecordingEngine {
 
         do {
             let (buffers, format) = try await source.start()
-            let sysBuffers = tappedStream(buffers, isMic: false)
+            let sysBuffers = tappedStream(buffers, format: format, isMic: false)
             let recognizer = try await speechRecognizerFactory.makeRecognizer(
                 locale: currentLocale,
                 format: format,
                 source: .systemAudio,
                 fastResults: lowLatencyTranscription
             )
-            sysRecognizerHandle = recognizer
-
-            let results = recognizer.transcribe(buffers: sysBuffers)
-            systemRecognizerTask = Task { [weak self] in
-                do {
-                    for try await result in results {
-                        await self?.handleRecognizerResult(result)
-                    }
-                } catch {
-                    await self?.handleRecognizerError(error, source: .systemAudio)
-                }
-            }
+            attach(recognizer, to: .systemAudio, buffers: sysBuffers)
 
             let gap = Date().timeIntervalSince(entryTime)
             let gapSeconds = max(0, Int(gap.rounded()))
@@ -2105,21 +2084,10 @@ public actor RecordingEngine {
         do {
             let (buffers, format) = try await source.start()
 
-            let sysBuffers = tappedStream(buffers, isMic: false)
+            let sysBuffers = tappedStream(buffers, format: format, isMic: false)
 
             let recognizer = try await speechRecognizerFactory.makeRecognizer(locale: locale, format: format, source: .systemAudio, fastResults: lowLatencyTranscription)
-            sysRecognizerHandle = recognizer
-
-            let results = recognizer.transcribe(buffers: sysBuffers)
-            systemRecognizerTask = Task { [weak self] in
-                do {
-                    for try await result in results {
-                        await self?.handleRecognizerResult(result)
-                    }
-                } catch {
-                    await self?.handleRecognizerError(error, source: .systemAudio)
-                }
-            }
+            attach(recognizer, to: .systemAudio, buffers: sysBuffers)
         } catch SystemAudioError.noDisplaysAvailable {
             // #42 path-2: no display attached at first sys bring-up.
             // Park the sys pipeline; the DisplayObserver re-arms it
@@ -2225,11 +2193,10 @@ public actor RecordingEngine {
     /// Returns a new AsyncStream that yields the same buffers.
     private func tappedStream(
         _ source: AsyncStream<AVAudioPCMBuffer>,
-        isMic: Bool
+        format: AVAudioFormat, isMic: Bool, priorDuration: TimeInterval = 0, anchor: Date = Date()
     ) -> AsyncStream<AVAudioPCMBuffer> {
         struct Box: @unchecked Sendable {
             let source: AsyncStream<AVAudioPCMBuffer>
-            let continuation: AsyncStream<AVAudioPCMBuffer>.Continuation
             let ringBuffer: AudioRingBuffer
         }
         // #84: bound the queue between capture and the recognizer. Left
@@ -2240,22 +2207,14 @@ public actor RecordingEngine {
         //
         // `0` keeps the stream unbounded — the historical behavior, and the
         // right default for archival recording.
-        let (stream, cont): (AsyncStream<AVAudioPCMBuffer>, AsyncStream<AVAudioPCMBuffer>.Continuation)
-        if audioBacklogCapSeconds > 0 {
-            let capacity = max(1, Int((audioBacklogCapSeconds / Self.nominalBufferSeconds).rounded()))
-            (stream, cont) = AsyncStream<AVAudioPCMBuffer>.makeStream(
-                bufferingPolicy: .bufferingNewest(capacity)
-            )
-        } else {
-            (stream, cont) = AsyncStream<AVAudioPCMBuffer>.makeStream()
-        }
-        let box = Box(
-            source: source,
-            continuation: cont,
-            ringBuffer: isMic ? micRingBuffer : sysRingBuffer
-        )
+        let capacity = max(1, Int((audioBacklogCapSeconds / Self.nominalBufferSeconds).rounded()))
+        let feed = RecognitionFeed(format: format,
+            policy: audioBacklogCapSeconds > 0 ? .bufferingNewest(capacity) : .unbounded)
         let kind: AudioSourceType = isMic ? .microphone : .systemAudio
-        let anchor = Date()
+        priorTrackDuration[kind] = priorDuration
+        recognitionFeeds[kind] = feed
+        let stream = feed.nextInput().stream
+        let box = Box(source: source, ringBuffer: isMic ? micRingBuffer : sysRingBuffer)
         markAnalyzerStart(kind, at: anchor)
         let archive = self.archive
         let task = Task.detached { [weak self] in
@@ -2275,13 +2234,8 @@ public actor RecordingEngine {
                 } else {
                     await self?.updateSystemLevel(peak)
                 }
-                nonisolated(unsafe) let b = buffer
-                // A bounded stream reports what it discarded. Measure the
-                // dropped buffer's real duration rather than assuming the
-                // nominal one, so the figure a reader sees is exact (#84).
-                let yieldResult = box.continuation.yield(b)
-                if case .dropped(let discarded) = yieldResult {
-                    let seconds = Double(discarded.frameLength) / discarded.format.sampleRate
+                let seconds = feed.send(buffer)
+                if seconds > 0 {
                     await self?.recordAudioShed(seconds: seconds, isMic: isMic)
                 }
                 // Append after yielding so diarization buffering never adds
@@ -2306,13 +2260,13 @@ public actor RecordingEngine {
                 block?.samples.append(contentsOf: samples)
                 offset += Double(samples.count) / sampleRate
             }
-            box.continuation.finish()
+            feed.finish()
             await pending?.value
             if let archive, let block {
                 await self?.saveAudio(block, to: archive)
             }
         }
-        if archive != nil { captureTasks[kind] = task }
+        captureTasks[kind] = task
         return stream
     }
 
@@ -2463,8 +2417,8 @@ public actor RecordingEngine {
     ///   reports the machine/locale can't transcribe. Status is set to
     ///   `.unsupported` first so callers that catch the throw leave the daemon
     ///   in the explicit terminal-but-alive state, not `.error`.
-    private func ensureTranscriptionAvailable(locale: Locale) async throws {
-        if recognitionModel == .nova3 {
+    private func ensureTranscriptionAvailable(locale: Locale, switchingTo model: RecognitionModel? = nil) async throws {
+        if (model ?? recognitionModel) == .nova3 {
             await emitModelStatus(.transcription, .ready)
             return
         }
@@ -2482,6 +2436,11 @@ public actor RecordingEngine {
             preparedLocales.insert(key)
             await emitModelStatus(.transcription, .ready)
         case .unavailable(let reason):
+            if model != nil {
+                // The current recognizer is still serving the live session.
+                await emitModelStatus(.transcription, .ready)
+                throw RecordingEngineError.transcriptionUnavailable(reason)
+            }
             await emitModelStatus(.transcription, .unavailable(reason: reason))
             await setStatus(.unsupported)
             await emit(.error(
@@ -2993,6 +2952,7 @@ public actor RecordingEngine {
     ///
     /// Cleanup is unconditional — runs even from `.error` state.
     public func handleSystemWillSleep() async {
+        await waitForSwitch()
         lifecycleCommandsInFlight += 1
         defer { lifecycleCommandsInFlight -= 1 }
 
@@ -3469,6 +3429,7 @@ public actor RecordingEngine {
     /// post-change device anyway). A device-change arriving while
     /// the engine is `.idle`, `.stopping`, or stopped is a no-op.
     public func handleAudioDeviceChange(deviceUID: String?, format: AVAudioFormat?) async {
+        await waitForSwitch()
         // No-op safety: device-change events arriving outside an
         // active recording are uninteresting (no pipeline to
         // rebuild). Same gating as recognizer-error.
@@ -3659,6 +3620,7 @@ public actor RecordingEngine {
     ///   to fire `resume()` after this many seconds. The timer survives
     ///   sleep (`DispatchWallTime`). `nil` → indefinite pause, no timer.
     public func pause(autoResumeSeconds: TimeInterval?) async throws {
+        await waitForSwitch()
         lifecycleCommandsInFlight += 1
         defer { lifecycleCommandsInFlight -= 1 }
 
@@ -3894,6 +3856,7 @@ public actor RecordingEngine {
     /// - Returns: the newly opened active session.
     @discardableResult
     public func demarcate() async throws -> Session {
+        await waitForSwitch()
         switch status {
         case .recording:
             return try await performDemarcate()
@@ -4295,6 +4258,7 @@ extension RecordingEngine {
     /// can re-arm, rebuild it via `startSystemAudio(locale:)`. Otherwise
     /// no-op (same gate shape as `handleAudioDeviceChange`).
     func handleDisplayBecameAvailable() async {
+        await waitForSwitch()
         // Not parked → nothing to do. Display reconfigurations during
         // normal recording are uninteresting; the SCStream owns its
         // own display attachment.
@@ -4330,5 +4294,224 @@ extension RecordingEngine {
         await emit(.recovering(reason: "display:available"))
         await startSystemAudio(locale: currentLocale)
         await maybeRestoreRecordingStatus()
+    }
+}
+
+// MARK: - Live configuration
+
+extension RecordingEngine {
+    /// Prepare replacements before detaching anything. An input-only change
+    /// leaves even the microphone recognizer (including its partial) untouched.
+    func reconfigure(locale requested: Locale?, device requestedDevice: String?,
+                     systemAudio: Bool, model: RecognitionModel, fast: Bool?) async throws {
+        guard lifecycleCommandsInFlight == 0 else { throw RecordingEngineError.alreadyRecording }
+        let device = requestedDevice ?? currentDevice
+        let preview = fast ?? lowLatencyTranscription
+        if currentSession == nil && (status == .idle || status == .unsupported || status == .error) {
+            let previous = lowLatencyTranscription
+            lowLatencyTranscription = preview
+            do {
+                try await start(locale: requested ?? .current, device: device, systemAudio: systemAudio, model: model)
+            } catch {
+                lowLatencyTranscription = previous
+                throw error
+            }
+            return
+        }
+
+        guard status == .recording, let session = currentSession,
+              let mic = recognitionFeeds[.microphone] else { throw RecordingEngineError.notRecording }
+        lifecycleCommandsInFlight += 1
+        defer { lifecycleCommandsInFlight -= 1 }
+        let factory = try factory(for: model)
+        let generation = lifecycleGeneration
+        let system = recognitionFeeds[.systemAudio]
+        let locale = requested ?? currentLocale
+        let languageChanged = locale.identifier(.bcp47) != currentLocale.identifier(.bcp47)
+        let changeRecognition = languageChanged || model != recognitionModel || preview != lowLatencyTranscription
+        let changeMic = device != currentDevice
+        let changeSystem = systemAudio != isSystemAudioEnabled
+        guard changeRecognition || changeMic || changeSystem else { return }
+
+        func checkSession() throws {
+            guard lifecycleGeneration == generation, status == .recording, currentSession?.id == session.id,
+                  !pauseInProgress, !isStopping, lifecycleCommandsInFlight == 1,
+                  micRestartTask == nil, sysRestartTask == nil,
+                  recognitionFeeds[.microphone] === mic, recognitionFeeds[.systemAudio] === system
+            else { throw RecordingEngineError.notRecording }
+        }
+        if languageChanged || model != recognitionModel {
+            try await ensureTranscriptionAvailable(locale: locale, switchingTo: model)
+            try checkSession()
+        }
+
+        var newMic: (buffers: AsyncStream<AVAudioPCMBuffer>, format: AVAudioFormat,
+                     stop: @Sendable () async -> Void)?
+        var newSystem: AudioSource?
+        var newSystemInput: (buffers: AsyncStream<AVAudioPCMBuffer>, format: AVAudioFormat)?
+        // A newly opened device buffers PCM during the outgoing recognizer's
+        // drain. Anchor its track when capture begins, before the drain.
+        var micAnchor = Date()
+        var systemAnchor = Date()
+        var nextMic: SpeechRecognizerHandle?
+        var nextSystem: SpeechRecognizerHandle?
+        do {
+            if changeMic {
+                newMic = try await audioSourceFactory.makeMicrophoneSource(device: device)
+                micAnchor = Date()
+                try checkSession()
+            }
+            if changeMic || changeRecognition {
+                nextMic = try await factory.makeRecognizer(locale: locale, format: newMic?.format ?? mic.format,
+                                                          source: .microphone, fastResults: preview)
+                try checkSession()
+            }
+            if systemAudio && changeSystem {
+                let source = audioSourceFactory.makeSystemAudioSource()
+                newSystem = source
+                do {
+                    newSystemInput = try await source.start()
+                    systemAnchor = Date()
+                } catch SystemAudioError.noDisplaysAvailable {
+                    // Keep the user's selection armed until a display returns.
+                    newSystem = nil
+                }
+                try checkSession()
+            }
+            if systemAudio && (changeSystem || changeRecognition), let format = newSystemInput?.format ?? system?.format {
+                nextSystem = try await factory.makeRecognizer(locale: locale, format: format,
+                                                             source: .systemAudio, fastResults: preview)
+                try checkSession()
+            }
+
+            // Stop, pause and sleep wait only for the actual cutover. They can
+            // interrupt a model download without waiting for it to complete.
+            if nextMic != nil { switchingSources.insert(.microphone) }
+            if changeSystem || nextSystem != nil { switchingSources.insert(.systemAudio) }
+            if languageChanged {
+                try await repository.updateSessionLocale(session.id, locale: locale)
+            }
+        } catch {
+            await newMic?.stop()
+            await newSystem?.stop()
+            finishSwitch()
+            throw error
+        }
+
+        // Rotate both inputs before awaiting either tail. No buffered audio
+        // from the previous recognizer is replayed to the new backend.
+        let micInput = nextMic != nil && !changeMic ? mic.nextInput() : nil
+        let sysInput = nextSystem != nil && !changeSystem ? system?.nextInput() : nil
+        if changeSystem && !systemAudio {
+            sysParkedAwaitingDisplay = false
+            (systemAudioSource as? SystemAudioSource)?.recoveryDelegate = nil
+            await systemAudioSource?.stop()
+            await drainCapture(.systemAudio)
+            systemAudioSource = nil
+            pendingSystemLevel = 0
+        }
+        if changeMic {
+            await micStopClosure?()
+            await drainCapture(.microphone)
+        }
+        if switchingSources.contains(.microphone) {
+            await micRecognizerHandle?.stop()
+            await recognizerTask?.value
+            await emit(.partialText("", .microphone))
+        }
+        if switchingSources.contains(.systemAudio) {
+            await sysRecognizerHandle?.stop()
+            await systemRecognizerTask?.value
+            sysRecognizerHandle = nil
+            systemRecognizerTask = nil
+            await emit(.partialText("", .systemAudio))
+        }
+
+        let priorMicDuration = newMic == nil ? 0 : await micRingBuffer.latestTime()
+        let priorSysDuration = newSystem == nil ? 0 : await sysRingBuffer.latestTime()
+        if let newMic {
+            micStopClosure = newMic.stop
+            lastMicFormat = newMic.format
+            lastDeviceUID = captureDeviceUID(observed: deviceUIDProvider())
+            micSilenceWatchdog.reset()
+        }
+        if changeSystem {
+            sysBackoff = BackoffPolicy()
+            pendingSysHealMarker = nil
+            pendingSysHealedGap = nil
+        }
+        if let newSystem {
+            systemAudioSource = newSystem
+            (newSystem as? SystemAudioSource)?.recoveryDelegate = self
+        }
+
+        currentSession?.locale = locale
+        currentLocale = locale
+        currentDevice = device
+        recognitionModel = model
+        lowLatencyTranscription = preview
+        lastUsedDevice = device
+        isSystemAudioEnabled = systemAudio
+        lastUsedSystemAudio = systemAudio
+        finishSwitch()
+
+        if let nextMic {
+            if let newMic {
+                attach(nextMic, to: .microphone,
+                       buffers: tappedStream(newMic.buffers, format: newMic.format,
+                                             isMic: true, priorDuration: priorMicDuration, anchor: micAnchor))
+            } else if let micInput {
+                attach(nextMic, to: .microphone, buffers: micInput.stream, offset: micInput.offset)
+            }
+        }
+        if let nextSystem {
+            if let newSystemInput {
+                attach(nextSystem, to: .systemAudio,
+                       buffers: tappedStream(newSystemInput.buffers, format: newSystemInput.format,
+                                             isMic: false, priorDuration: priorSysDuration, anchor: systemAnchor))
+            } else if let sysInput {
+                attach(nextSystem, to: .systemAudio, buffers: sysInput.stream, offset: sysInput.offset)
+            }
+        }
+        if changeSystem && !systemAudio {
+            scheduleDedupTrigger(sessionId: session.id)
+        } else if changeSystem && newSystem == nil {
+            await parkSystemPipelineUntilDisplay(reason: "reconfigure:noDisplaysAvailable")
+        }
+        await persistLastKnownAudioConfig(device: device, systemAudio: systemAudio)
+    }
+
+    private func waitForSwitch() async {
+        if !switchingSources.isEmpty {
+            await withCheckedContinuation { switchWaiters.append($0) }
+        }
+    }
+
+    private func finishSwitch() {
+        switchingSources.removeAll()
+        for waiter in switchWaiters { waiter.resume() }
+        switchWaiters.removeAll()
+    }
+
+    private func attach(_ recognizer: SpeechRecognizerHandle, to source: AudioSourceType,
+                        buffers: AsyncStream<AVAudioPCMBuffer>, offset: TimeInterval = 0) {
+        let results = recognizer.transcribe(buffers: buffers)
+        let task = Task { [weak self] in
+            do {
+                for try await result in results {
+                    await self?.handleRecognizerResult(result, offset: offset)
+                }
+            } catch {
+                await self?.handleRecognizerError(error, source: source)
+            }
+        }
+        switch source {
+        case .microphone:
+            micRecognizerHandle = recognizer
+            recognizerTask = task
+        case .systemAudio:
+            sysRecognizerHandle = recognizer
+            systemRecognizerTask = task
+        }
     }
 }

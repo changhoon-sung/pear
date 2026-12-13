@@ -85,7 +85,7 @@ func (m Model) helpLines() []string {
 		{"/", "Archive"},
 		{KeyPause, pause},
 		{KeyEngine, "Engine, mode, language and input"},
-		{KeyAudio, "Toggle Mic / Mic+Sys (starts a new session)"},
+		{KeyAudio, "Toggle Mic / Mic+Sys"},
 		{KeyDiscard, "Discard this session and quit"},
 		{KeyQuit, "Quit and keep this session"},
 		{"Shift+N", "New session"},

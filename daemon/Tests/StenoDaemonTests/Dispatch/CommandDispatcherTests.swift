@@ -224,10 +224,9 @@ struct CommandDispatcherTests {
         let client = MockClientConnection()
 
         // Start with systemAudio off.
-        _ = try await engine.start(systemAudio: false)
+        let original = try await engine.start(systemAudio: false)
         #expect(await engine.isSystemAudioEnabled == false)
 
-        // Reconfigure to on — should stop + start under the hood.
         let command = DaemonCommand(cmd: "reconfigure", systemAudio: true)
         await dispatcher.handle(command, from: client)
 
@@ -238,6 +237,10 @@ struct CommandDispatcherTests {
         #expect(responses.count == 1)
         #expect(responses[0].ok == true)
         #expect(responses[0].systemAudio == true)
+        #expect(responses[0].sessionId == original.id.uuidString)
+        await dispatcher.handle(DaemonCommand(cmd: "reconfigure", systemAudio: false), from: client)
+        #expect(await engine.currentSession?.id == original.id)
+        #expect(await engine.isSystemAudioEnabled == false)
 
         await engine.stop()
     }
@@ -419,7 +422,7 @@ struct CommandDispatcherTests {
         #expect(response.recording == true)
         #expect(response.systemAudio == true)
         #expect(await engine.currentSession?.locale.identifier(.bcp47) == "ko-KR")
-        #expect(await engine.currentSession?.id != before)
+        #expect(await engine.currentSession?.id == before)
         await client.reset()
         await dispatcher.handle(DaemonCommand(cmd: "status"), from: client)
         #expect(await client.sentResponses.first?.locale == "ko-KR")
@@ -446,13 +449,14 @@ struct CommandDispatcherTests {
             audioSourceFactory: MockAudioSourceFactory(), speechRecognizerFactory: factory)
         let dispatcher = CommandDispatcher(engine: engine, broadcaster: EventBroadcaster())
         let client = MockClientConnection()
-        _ = try await engine.start(locale: Locale(identifier: "ko-KR"))
+        let session = try await engine.start(locale: Locale(identifier: "ko-KR"))
         for enabled in [true, false] {
             await client.reset()
             await dispatcher.handle(DaemonCommand(cmd: "reconfigure", systemAudio: false, lowLatencyTranscription: enabled), from: client)
             let response = try #require(await client.sentResponses.first)
             #expect(response.ok)
             #expect(response.lowLatencyTranscription == enabled)
+            #expect(response.sessionId == session.id.uuidString)
             #expect(response.locale == "ko-KR")
             #expect(factory.lastFastResults == enabled)
             #expect(await engine.lowLatencyTranscription == enabled)
@@ -482,12 +486,15 @@ struct CommandDispatcherTests {
         let engine = RecordingEngine(repository: repo, permissionService: MockPermissionService(),
             audioSourceFactory: MockAudioSourceFactory(), speechRecognizerFactory: factory)
         let dispatcher = CommandDispatcher(engine: engine, broadcaster: EventBroadcaster())
-        _ = try await engine.start()
+        let session = try await engine.start()
         factory.factoryError = Failure()
         let client = MockClientConnection()
         await dispatcher.handle(DaemonCommand(cmd: "reconfigure", systemAudio: false, lowLatencyTranscription: true), from: client)
         #expect(await client.sentResponses.first?.ok == false)
         #expect(await engine.lowLatencyTranscription == false)
+        #expect(await engine.currentSession?.id == session.id)
+        #expect(await engine.status == .recording)
+        #expect(!factory.micHandle.stopCalled)
         await engine.stop()
     }
 
@@ -535,13 +542,14 @@ extension CommandDispatcherTests {
             speechRecognizerFactory: local, cloudFactory: cloud)
         let dispatcher = CommandDispatcher(engine: engine, broadcaster: EventBroadcaster())
         let client = MockClientConnection()
-        _ = try await engine.start()
+        let original = try await engine.start()
         #expect(await engine.recognitionModel == .local)
         #expect(!cloud.micHandle.stopCalled)
         await dispatcher.handle(DaemonCommand(cmd: "reconfigure", systemAudio: false,
                                                recognitionModel: "nova-3"), from: client)
         #expect(await engine.recognitionModel == .nova3)
         #expect(local.micHandle.stopCalled)
+        #expect(await engine.currentSession?.id == original.id)
         try await engine.pause(autoResumeSeconds: nil)
         #expect(cloud.micHandle.stopCalled)
         #expect(await engine.recognitionModel == .local)

@@ -826,9 +826,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Batch(clearTransientErrorCmd(), statusCmd(m.client))
 		}
 		m.errorMessage = ""
-		m.partials = make(map[string]string)
+		// The daemon clears each replaced recognizer's partial in event order.
+		// An input toggle leaves the microphone's live preview untouched.
 		if msg.Response.SessionID != "" && msg.Response.SessionID != m.sessionID {
+			m.partials = make(map[string]string)
 			m.entries = append(m.entries, TranscriptEntry{IsBoundary: true, Timestamp: time.Now()})
+		} else if msg.Response.SystemAudio != nil && !*msg.Response.SystemAudio {
+			delete(m.partials, "systemAudio")
 		}
 		return m.Update(StatusResponseMsg{Response: msg.Response})
 

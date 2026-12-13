@@ -18,7 +18,7 @@ const (
 )
 
 // Changes stay local to the picker until Enter. The daemon confirms the new
-// configuration in one response, so changing four fields creates one boundary.
+// configuration in one response for the same live session.
 type engineSettings struct {
 	cloud, fast, system bool
 	language            int
@@ -162,7 +162,7 @@ func (m Model) renderEnginePicker() string {
 		if p.draft.system {
 			source = "microphone and system audio"
 		}
-		body := "Send " + source + " to Deepgram Nova-3? A new session starts. Charges may apply."
+		body := "Send " + source + " to Deepgram Nova-3 from now on? Charges may apply."
 		back := "Back"
 		if p.fromAudioKey {
 			back = "Cancel"
@@ -225,9 +225,9 @@ func (m Model) renderEnginePicker() string {
 	if m.height >= 13 {
 		lines = append(lines, "")
 	}
-	note := "Accurate only · Changes start a new session"
+	note := "Accurate only"
 	if p.draft.fast {
-		note = "Fast preview · Accurate finals only · New session"
+		note = "Fast preview · Accurate finals only"
 	}
 	if p.draft.cloud {
 		note = "Deepgram Nova-3 · Requires DEEPGRAM_API_KEY"

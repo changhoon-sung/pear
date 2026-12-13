@@ -5,8 +5,8 @@ public struct Session: Sendable, Codable, Identifiable, Equatable {
     /// Unique identifier for the session.
     public let id: UUID
 
-    /// The locale used for speech recognition in this session.
-    public let locale: Locale
+    /// The most recently selected recognition locale for this session.
+    public var locale: Locale
 
     /// When the session started.
     public let startedAt: Date

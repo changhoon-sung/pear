@@ -49,6 +49,11 @@ actor MockTranscriptRepository: TranscriptRepository {
 
     // MARK: - Sessions
 
+    func updateSessionLocale(_ id: UUID, locale: Locale) async throws {
+        guard sessions[id]?.status == .active else { throw RecordingEngineError.notRecording }
+        sessions[id]?.locale = locale
+    }
+
     func createSession(locale: Locale) async throws -> Session {
         let session = Session(
             id: UUID(),
