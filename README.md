@@ -36,22 +36,27 @@ Run `~/.local/bin/pear` to start the terminal UI and recording. Allow microphone
 
 ## Live controls
 
+Opening `pear` starts recording, including after a previous pause. If the daemon is already recording, the terminal joins the current session. An automatic reconnect in the same terminal respects a pause. Starting `pear --mcp` only opens the read-only transcript service.
+
+The bottom line shows the primary controls. Press `?` for all live shortcuts and `?` or Esc to return.
+
 | Key | Action |
 | --- | --- |
 | Shift+N | Begin another session while capture continues |
-| p | Pause until you press `p` again to resume |
+| p | Pause or resume during this run |
 | e | Choose the engine, recognition mode, language and audio input |
 | / | Open the archive |
-| d | Discard the current live session and quit. Confirm with `y` or cancel with Enter or Esc |
+| d | Discard the recording or paused session and quit. Confirm with `y` or cancel with Enter or Esc |
 | Shift+D | Toggle display of marked duplicates |
 | j / k or arrows | Scroll |
 | Shift+E | Open error history |
 | h | Run the audible health check |
 | q | Quit normally and keep sessions with a transcript |
+| ? | Show or hide shortcuts |
 
 Low latency is the default for new settings. It requests fast provisional results and asks Apple's analyzer to finalize after roughly 320 ms of quiet following a signal. The recognizer decides which text is final. Pauses in speech can split sentences, and background noise can prevent the quiet detector from firing. For more context, open `e` and choose Accurate under Mode. Existing settings are respected.
 
-Discard applies only to the current live session. Pear checks the session ID again, stops capture and deletes that session’s transcript, re-transcriptions, audio and generated Finder mix before exiting. Earlier sessions remain available. If the session changed or deletion failed, Pear stays open. Copies you made outside Pear and text already read by an agent are unaffected.
+Discard applies only to the current live or paused session. With no current target, `d` exits without deleting an earlier recording. Pear checks the session ID again, stops capture and deletes that session’s transcript, re-transcriptions, audio and generated Finder mix before exiting. Earlier sessions remain available. If the session changed or deletion failed, Pear stays open. Copies you made outside Pear and text already read by an agent are unaffected.
 
 ### Engine selection
 
@@ -75,7 +80,7 @@ When a new session starts, Pear asks macOS Location Services for one location fi
 
 After a session closes, a separate process generates a short title in the main language of the transcript using the Mac’s on-device model. For a long conversation it samples several parts. For very short transcripts or when the model is unavailable, it uses a short excerpt. An existing nonblank title is preserved. Press `g` to refresh the list after a title is ready. MCP clients can read `title` and `location_name` through `get_overview`, `list_sessions` and `get_session`.
 
-**Closed sessions with no transcript are deleted automatically, including their audio.** This includes failed recognition with no saved words. A single nonblank passage, original or re-transcribed, keeps the recording. Active sessions are protected. Manual boundaries allow time for late finals. If the removed session was paused, Pear keeps the pause separately so a restart still honors it.
+**Closed sessions with no transcript are deleted automatically, including their audio.** This includes failed recognition with no saved words. A single nonblank passage, original or re-transcribed, keeps the recording. Active sessions are protected. Manual boundaries allow time for late finals. If the removed session was paused, Pear keeps the pause separately so automatic restarts still honor it. A fresh interactive launch explicitly resumes recording.
 
 For a one-time update of older recordings, run `pear-daemon maintain` to generate missing titles. Add `--prune-empty` to also remove closed sessions with no text and their audio. Make a SQLite backup first if you want to keep those recordings.
 

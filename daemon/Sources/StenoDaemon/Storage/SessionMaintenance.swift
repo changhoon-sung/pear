@@ -31,6 +31,40 @@ extension AudioArchive {
         return revisions.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// A paused capture has already drained. Only its current anchor may
+    /// be discarded. The empty-session pass can win this race, in which case
+    /// the recording is already gone and only the pause marker remains.
+    func discardPaused(session id: UUID) async throws {
+        try await queue.write { db in
+            let key = id.uuidString
+            guard let row = try SessionRecord.fetchOne(db, key: key) else {
+                guard try Int.fetchOne(db, sql: "SELECT 1 FROM recording_pause WHERE session_id=?",
+                                       arguments: [key]) == 1 else { throw ArchiveError.liveSessionChanged }
+                return
+            }
+            guard row.status == "completed", row.pausedIndefinitely != 0 || row.pauseExpiresAt != nil
+            else { throw ArchiveError.liveSessionChanged }
+            try Self.detachPause(row, in: db)
+            try Self.removeSession(id, in: db, recordingDirectory: Self.recordingDirectory)
+        }
+    }
+
+    private static func detachPause(_ row: SessionRecord, in db: Database) throws {
+        guard row.pausedIndefinitely != 0 || row.pauseExpiresAt != nil else { return }
+        let key = row.id
+        // Move the current pause and remove its recording atomically.
+        // Historical pause flags must never override a newer session.
+        try db.execute(sql: """
+            INSERT OR REPLACE INTO recording_pause
+            SELECT 1,id,COALESCE(endedAt,startedAt),pause_expires_at,paused_indefinitely
+            FROM sessions WHERE id=? AND id=(
+                SELECT id FROM sessions ORDER BY COALESCE(endedAt,startedAt) DESC,rowid DESC LIMIT 1
+            ) AND NOT EXISTS (SELECT 1 FROM recording_pause WHERE paused_at>=?)
+            """, arguments: [key, row.endedAt ?? row.startedAt])
+        try db.execute(sql: "UPDATE sessions SET paused_indefinitely=0,pause_expires_at=NULL WHERE id=?",
+                       arguments: [key])
+    }
+
     /// Work on a snapshot of closed IDs. Recheck eligibility inside each
     /// transaction. Model inference must never keep the audio writer waiting.
     func maintain(session: UUID? = nil, pruneEmpty: Bool,
@@ -56,19 +90,7 @@ extension AudioArchive {
                 if !blank && !pruneEmpty { return ("", false, nil) }
                 let text = try Self.transcript(key, db: db)
                 if text.isEmpty && pruneEmpty {
-                    if row.pausedIndefinitely != 0 || row.pauseExpiresAt != nil {
-                        // Move the current pause and remove its empty recording atomically.
-                        // Historical pause flags must never override a newer session.
-                        try db.execute(sql: """
-                            INSERT OR REPLACE INTO recording_pause
-                            SELECT 1,id,COALESCE(endedAt,startedAt),pause_expires_at,paused_indefinitely
-                            FROM sessions WHERE id=? AND id=(
-                                SELECT id FROM sessions ORDER BY COALESCE(endedAt,startedAt) DESC,rowid DESC LIMIT 1
-                            ) AND NOT EXISTS (SELECT 1 FROM recording_pause WHERE paused_at>=?)
-                            """, arguments: [key, row.endedAt ?? row.startedAt])
-                        try db.execute(sql: "UPDATE sessions SET paused_indefinitely=0,pause_expires_at=NULL WHERE id=?",
-                                       arguments: [key])
-                    }
+                    try Self.detachPause(row, in: db)
                     try Self.removeSession(id, in: db, recordingDirectory: Self.recordingDirectory)
                     return ("", true, nil)
                 }

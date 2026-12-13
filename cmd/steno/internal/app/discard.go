@@ -17,7 +17,8 @@ type discardState struct {
 type discardResponseMsg struct{ response daemon.Response }
 
 func (m Model) canDiscard() bool {
-	return m.connected && m.client != nil && m.recording && m.engineStatus == StatusRecording && m.sessionID != "" && !m.modePending
+	return m.connected && m.client != nil && m.sessionID != "" && !m.modePending &&
+		(m.engineStatus == StatusPaused || (m.recording && m.engineStatus == StatusRecording))
 }
 
 func (m Model) handleDiscardKey(key string) (tea.Model, tea.Cmd) {
@@ -55,6 +56,10 @@ func (m Model) finishDiscard(msg discardResponseMsg) (tea.Model, tea.Cmd) {
 		m.errorTransient = true
 		return m, tea.Batch(statusCmd(m.client), clearTransientErrorCmd())
 	}
+	return m.quit()
+}
+
+func (m Model) quit() (tea.Model, tea.Cmd) {
 	m.client.Close()
 	m.evClient.Close()
 	m.client, m.evClient, m.connected = nil, nil, false

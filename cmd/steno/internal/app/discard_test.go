@@ -38,7 +38,7 @@ func TestDiscardConfirmsExactSessionAndWaitsForReply(t *testing.T) {
 	}
 }
 
-func TestDiscardRejectsCancelStaleAndPausedSessions(t *testing.T) {
+func TestDiscardCancellationAndSessionChange(t *testing.T) {
 	m := pickerModel()
 	m.sessionID = "one"
 	confirm, _ := pickerKey(m, engineKey("d"))
@@ -50,10 +50,30 @@ func TestDiscardRejectsCancelStaleAndPausedSessions(t *testing.T) {
 	if _, cmd = pickerKey(confirm, engineKey("Y")); cmd != nil {
 		t.Fatal("discarded another session")
 	}
-	m.engineStatus = StatusPaused
-	m, cmd = pickerKey(m, engineKey("d"))
-	if cmd != nil || strings.Contains(m.View(), "Discard this") {
-		t.Fatal("paused session offered for discard")
+}
+
+func TestDiscardWhilePausedAndQuitWithoutSession(t *testing.T) {
+	m := pickerModel()
+	m.sessionID = "paused-id"
+	m.engineStatus, m.recording = StatusPaused, false
+	confirm, cmd := pickerKey(m, engineKey("d"))
+	if cmd != nil || confirm.discard.target != m.sessionID {
+		t.Fatal("paused discard must use this session")
+	}
+	data := captureCommand(t, confirm, engineKey("y"))
+	if !strings.Contains(string(data), `"cmd":"discard"`) || !strings.Contains(string(data), "paused-id") {
+		t.Fatalf("bad discard %s", data)
+	}
+	for _, status := range []EngineStatus{StatusIdle, StatusPaused, StatusUnknown, StatusError} {
+		m.sessionID = ""
+		m.engineStatus = status
+		_, cmd := pickerKey(m, engineKey("d"))
+		if cmd == nil {
+			t.Fatalf("d stuck in %s", status)
+		}
+		if _, ok := cmd().(tea.QuitMsg); !ok {
+			t.Fatal("must exit without deleting a stale recording")
+		}
 	}
 }
 

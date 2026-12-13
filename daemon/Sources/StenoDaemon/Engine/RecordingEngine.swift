@@ -396,7 +396,7 @@ public actor RecordingEngine {
     /// `pause_expires_at` and `paused_indefinitely` onto this row before
     /// closing it; `resume` (manual or timer-fired) clears them on the
     /// same row. `nil` outside the paused state.
-    private var pausedSessionId: UUID?
+    private(set) var pausedSessionId: UUID?
 
     /// Cached pause-state copy on the engine — readable by the dispatcher
     /// without round-tripping the DB. Mirrors what was last persisted via
@@ -1087,8 +1087,17 @@ public actor RecordingEngine {
     /// Drain audio and recognition first, then use the archive's transactional
     /// deletion so the feed, revisions, audio blocks and Finder mix go with it.
     func discard(session id: UUID) async throws {
-        guard let archive, status == .recording, currentSession?.id == id,
-              lifecycleCommandsInFlight == 0, !pauseInProgress, !isStopping,
+        guard let archive, lifecycleCommandsInFlight == 0, !pauseInProgress, !isStopping else {
+            throw ArchiveError.liveSessionChanged
+        }
+        if status == .paused {
+            guard pausedSessionId == id else { throw ArchiveError.liveSessionChanged }
+            pauseInProgress = true
+            defer { pauseInProgress = false }
+            try await archive.discardPaused(session: id)
+            return
+        }
+        guard status == .recording, currentSession?.id == id,
               await stopCurrentSession(discarding: id) == id else {
             throw ArchiveError.liveSessionChanged
         }

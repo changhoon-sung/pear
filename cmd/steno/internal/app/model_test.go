@@ -327,8 +327,8 @@ func TestToggleDuplicatesKeyHidesAndRestoresMarkedEntries(t *testing.T) {
 	if strings.Contains(hidden, "marked entry") {
 		t.Errorf("entries should be hidden after `d`:\n%s", hidden)
 	}
-	if !strings.Contains(hidden, "D Show dups") {
-		t.Errorf("footer should reflect hide mode:\n%s", hidden)
+	if !m2.hideDuplicates || strings.Contains(hidden, "Show dups") {
+		t.Errorf("duplicate visibility must stay out of the footer:\n%s", hidden)
 	}
 
 	updated2, _ := m2.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'D'}})
@@ -337,8 +337,8 @@ func TestToggleDuplicatesKeyHidesAndRestoresMarkedEntries(t *testing.T) {
 	if !strings.Contains(restored, "marked entry") {
 		t.Errorf("entries should be visible after second `d`:\n%s", restored)
 	}
-	if !strings.Contains(restored, "D Hide dups") {
-		t.Errorf("footer should reflect show mode:\n%s", restored)
+	if m3.hideDuplicates || strings.Contains(restored, "Hide dups") {
+		t.Errorf("duplicate visibility must stay out of the footer:\n%s", restored)
 	}
 }
 
@@ -1360,19 +1360,13 @@ func TestFooterReflectsEngineStatus(t *testing.T) {
 	m.width, m.height = 200, 24
 
 	footer := m.renderFooter()
-	if !strings.Contains(footer, "Shift+N") || !strings.Contains(footer, "New session") || strings.Contains(footer, "Space") {
-		t.Errorf("incorrect new session shortcut in footer: %q", footer)
-	}
-	if !strings.Contains(footer, "p Pause") || strings.Contains(footer, "30m") || strings.Contains(footer, "P Pause") {
-		t.Errorf("expected a single pause toggle, got %q", footer)
-	}
-	if !strings.Contains(footer, "Health") {
-		t.Errorf("footer missing 'Health'; got %q", footer)
+	if !strings.Contains(footer, "p Pause") || !strings.Contains(footer, "? Help") || strings.Contains(footer, "30m") {
+		t.Fatalf("incorrect live shortcuts: %q", footer)
 	}
 
 	m.engineStatus = StatusPaused
 	footer = m.renderFooter()
-	if !strings.Contains(footer, "p Resume") || strings.Contains(footer, "Discard") {
+	if !strings.Contains(footer, "p Resume") || !strings.Contains(footer, "d Discard") {
 		t.Errorf("footer missing 'Resume' while paused; got %q", footer)
 	}
 }

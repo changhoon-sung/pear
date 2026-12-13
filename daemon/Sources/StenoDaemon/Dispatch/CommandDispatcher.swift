@@ -133,7 +133,7 @@ public actor CommandDispatcher {
         }
         do {
             try await engine.discard(session: id)
-            return DaemonResponse(ok: true, sessionId: key, recording: false, status: "idle")
+            return DaemonResponse(ok: true, sessionId: key, recording: false, status: await engine.status.rawValue)
         } catch {
             return .failure(error.localizedDescription)
         }
@@ -214,7 +214,7 @@ public actor CommandDispatcher {
 
     private func handleStatus() async -> DaemonResponse {
         let status = await engine.status
-        let session = await engine.currentSession
+        let sessionId = status == .paused ? await engine.pausedSessionId : await engine.currentSession?.id
         let segments = await engine.segmentCount
         let device = await engine.currentDevice
         let systemAudio = await engine.isSystemAudioEnabled
@@ -223,7 +223,7 @@ public actor CommandDispatcher {
 
         return DaemonResponse(
             ok: true,
-            sessionId: session?.id.uuidString,
+            sessionId: sessionId?.uuidString,
             recording: status == .recording,
             segments: segments,
             status: status.rawValue,
@@ -259,6 +259,7 @@ public actor CommandDispatcher {
             let snapshot = await engine.pauseStateSnapshot()
             return DaemonResponse(
                 ok: true,
+                sessionId: await engine.pausedSessionId?.uuidString,
                 recording: false,
                 status: EngineStatus.paused.rawValue,
                 paused: snapshot.paused,

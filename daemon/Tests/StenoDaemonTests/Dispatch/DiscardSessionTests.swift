@@ -54,4 +54,40 @@ struct DiscardSessionTests {
             #expect(issues.isEmpty)
         }
     }
+
+    @Test @MainActor func discardPausedSessionEvenAfterEmptyCleanup() async throws {
+        for empty in [false,true] {
+            let queue = try DatabaseConfiguration.makeInMemoryQueue()
+            let repo = SQLiteTranscriptRepository(dbQueue: queue)
+            let archive = AudioArchive(queue: queue)
+            let engine = RecordingEngine(repository: repo, permissionService: MockPermissionService(),
+                audioSourceFactory: MockAudioSourceFactory(), speechRecognizerFactory: MockSpeechRecognizerFactory(),
+                archive: archive)
+            let first = try await engine.start()
+            let live = try await engine.demarcate()
+            if !empty {
+                try await queue.write { db in
+                    try db.execute(sql: """
+                        INSERT INTO segments(id,sessionId,text,startedAt,endedAt,captured_at,sequenceNumber,createdAt)
+                        VALUES ('sample',?,'example',1,2,1,1,2);
+                        INSERT INTO audio_chunks(session_id,source,track_id,captured_at,duration,audio)
+                        VALUES (?,'microphone','track',1,1,X'01');
+                        """, arguments: [live.id.uuidString,live.id.uuidString])
+                }
+            }
+            try await engine.pause(autoResumeSeconds: nil)
+            if empty { _ = try await archive.maintain(session: live.id, pruneEmpty: true) }
+            await #expect(throws: ArchiveError.liveSessionChanged) { try await engine.discard(session: first.id) }
+            try await engine.discard(session: live.id)
+            #expect(try await repo.session(first.id) != nil)
+            #expect(try await repo.session(live.id) == nil)
+            #expect(await engine.status == .paused)
+            let blocks = try await queue.read { db in try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM audio_chunks") }
+            #expect(blocks == 0)
+            try await engine.resume()
+            #expect(await engine.status == .recording)
+            #expect(await engine.currentSession?.id != live.id)
+            await engine.stop()
+        }
+    }
 }

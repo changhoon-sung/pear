@@ -2,6 +2,7 @@ package app
 
 // Live shortcuts. Archive and transcript screens handle their own keys.
 const (
+	KeyHelp       = "?"
 	KeyQuit       = "q"
 	KeyQuitUpper  = "Q"
 	KeyCtrlC      = "ctrl+c"

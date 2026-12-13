@@ -10,7 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-func TestLiveFooterWrapsCompleteShortcuts(t *testing.T) {
+func TestLiveFooterIsOneLineWithOnlyPrimaryShortcuts(t *testing.T) {
 	m := New()
 	m.connected, m.recording, m.engineStatus = true, true, StatusRecording
 	m.lowLatencySupported = true
@@ -23,14 +23,19 @@ func TestLiveFooterWrapsCompleteShortcuts(t *testing.T) {
 		for _, enabled := range []bool{false, true} {
 			m.systemAudio = enabled
 			footer := ansi.Strip(m.renderFooter())
-			for _, item := range []string{"/ Archive", "p Pause", "Shift+N New session", "e Engine", "E Errors", "h Health", "D Hide dups", "d Discard & quit", "q Quit"} {
-				if strings.Count(footer, item) != 1 {
-					t.Errorf("width %d: broken shortcut %q in %q", width, item, footer)
+			if strings.Contains(footer, "\n") || !strings.Contains(footer, "? Help") {
+				t.Fatalf("invalid one-line footer at %d: %q", width, footer)
+			}
+			if width >= 64 {
+				for _, item := range []string{"/ Archive", "p Pause", "e Engine", "d Discard", "q Quit", "? Help"} {
+					if strings.Count(footer, item) != 1 {
+						t.Errorf("%d: missing %q in %q", width, item, footer)
+					}
 				}
 			}
-			for _, removed := range []string{"30m", "P Pause", "f Low latency", "Sys Audio", "l Language", "c Cloud"} {
-				if strings.Contains(footer, removed) {
-					t.Errorf("obsolete shortcut %q: %s", removed, footer)
+			for _, item := range []string{"Shift+N", "New session", "Errors", "Health", "dups", "j/k", "↑↓", "30m", "Cloud", "Sys Audio"} {
+				if strings.Contains(footer, item) {
+					t.Errorf("%d: extra shortcut %q", width, item)
 				}
 			}
 			view := ansi.Strip(m.View())
@@ -70,10 +75,41 @@ func TestShortTerminalReservesLiveSpeechAndDiscard(t *testing.T) {
 			for _, entries := range [][]TranscriptEntry{nil, {{Text: "hi", Source: "microphone"}}} {
 				m.entries = entries
 				view := ansi.Strip(m.View())
-				if lipgloss.Width(view) > m.width || lipgloss.Height(view) > m.height || !strings.Contains(view, "d Discard") || !strings.Contains(view, "q Quit") || (len(entries) > 0 && !strings.Contains(view, "hi")) {
+				if lipgloss.Width(view) > m.width || lipgloss.Height(view) > m.height || !strings.Contains(view, "? Help") || strings.Contains(m.renderFooter(), "\n") || (len(entries) > 0 && !strings.Contains(view, "hi")) {
 					t.Errorf("%dx%d: clipped live screen:\n%s", m.width, m.height, view)
 				}
 			}
 		}
+	}
+}
+
+func TestShortcutHelpTogglesAndScrolls(t *testing.T) {
+	m := pickerModel()
+	m.width, m.height = 90, 24
+	before := m.View()
+	m, cmd := pickerKey(m, engineKey("?"))
+	if cmd != nil {
+		t.Fatal("help must not send commands")
+	}
+	help := ansi.Strip(m.View())
+	for _, item := range []string{"Shortcuts", "New session", "Errors", "Health", "dups", "j/k", "↑↓", "Esc"} {
+		if !strings.Contains(help, item) {
+			t.Errorf("missing %q in help: %s", item, help)
+		}
+	}
+	m, _ = pickerKey(m, engineKey("?"))
+	if m.View() != before {
+		t.Fatal("help did not close")
+	}
+	m.width, m.height = 24, 8
+	m, _ = pickerKey(m, engineKey("?"))
+	first := m.View()
+	m, _ = pickerKey(m, tea.KeyMsg{Type: tea.KeyDown})
+	if m.View() == first || lipgloss.Width(m.View()) > 24 || lipgloss.Height(m.View()) > 8 {
+		t.Fatalf("narrow help: %s", m.View())
+	}
+	m, _ = pickerKey(m, tea.KeyMsg{Type: tea.KeyEsc})
+	if strings.Contains(m.View(), "Shortcuts") {
+		t.Fatal("Esc did not close help")
 	}
 }

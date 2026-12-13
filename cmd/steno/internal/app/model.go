@@ -45,7 +45,7 @@ const (
 )
 
 // ErrorEntry captures one non-transient error for the U9 ring buffer.
-// Errors are surfaced via the `e` keybind error-history modal.
+// Errors are surfaced via the `E` keybind error-history modal.
 type ErrorEntry struct {
 	Timestamp time.Time
 	Message   string
@@ -285,6 +285,8 @@ type Model struct {
 	// errors. `e` keybind toggles a modal that lists them with timestamps.
 	errorHistory   []ErrorEntry
 	showErrorModal bool
+	showHelp       bool
+	helpScroll     int
 
 	// Duplicate-visibility toggle (`D` keybind). false = show marked
 	// entries dim + struck through (default); true = hide them from the
@@ -317,6 +319,9 @@ type Model struct {
 	enginePicker     enginePicker
 	discard          discardState
 	recognitionModel string
+
+	// Only a fresh TUI launch can resume a stored pause.
+	attached bool
 
 	// Reconnect
 	reconnecting     bool
@@ -464,6 +469,52 @@ func nextEvent(client *daemon.Client) tea.Msg {
 
 func readEventCmd(evClient *daemon.Client) tea.Cmd {
 	return onConnection(evClient, func() tea.Msg { return nextEvent(evClient) })
+}
+
+// attachStatusCmd runs the launch action only once. Socket reconnects and
+// health-check restarts must not undo a pause made in this TUI.
+func (m *Model) attachStatusCmd() tea.Cmd {
+	client := m.client
+	if m.attached {
+		return statusCmd(client)
+	}
+	m.attached = true
+	return onConnection(client, func() tea.Msg {
+		r, err := client.SendCommand(daemon.Command{Cmd: "status"})
+		if err != nil {
+			return DaemonEventErrorMsg{Err: err}
+		}
+		action, needed := launchAction(r)
+		if !needed {
+			return StatusResponseMsg{Response: r}
+		}
+		result, err := client.SendCommand(action)
+		if err != nil {
+			return DaemonEventErrorMsg{Err: err}
+		}
+		if !result.OK {
+			return StartResponseMsg{Response: result}
+		}
+		// Resume replies omit the restored device, locale and input mode.
+		r, err = client.SendCommand(daemon.Command{Cmd: "status"})
+		if err != nil {
+			return DaemonEventErrorMsg{Err: err}
+		}
+		return StatusResponseMsg{Response: r}
+	})
+}
+
+func launchAction(r daemon.Response) (daemon.Command, bool) {
+	if !r.OK || (r.Recording != nil && *r.Recording) {
+		return daemon.Command{}, false
+	}
+	if r.Status == string(StatusPaused) || (r.Paused != nil && *r.Paused) {
+		return daemon.ResumeCmd(), true
+	}
+	if r.Status == string(StatusIdle) || (r.Status == string(StatusError) && r.SessionID == "") {
+		return daemon.Command{Cmd: "start", Locale: r.Locale, Device: r.Device, SystemAudio: r.SystemAudio}, true
+	}
+	return daemon.Command{}, false
 }
 
 // statusCmd fetches daemon status.
@@ -733,7 +784,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Subscribe on event client, fetch status/devices on command client.
 		cmds := []tea.Cmd{
 			subscribeCmd(m.evClient),
-			statusCmd(m.client),
+			m.attachStatusCmd(),
 			devicesCmd(m.client),
 			openStoreCmd(),
 		}
@@ -1025,15 +1076,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case PauseResponseMsg:
-		// The pause_state event controls the status display. Resume also
-		// returns the fresh ID we need for session-scoped actions.
+		// Keep the daemon's exact session ID for discard, even during pause.
 		if !msg.Response.OK {
 			m.appendErrorHistory(msg.Response.Error)
 			m.errorMessage = msg.Response.Error
 			m.errorTransient = true
 			return m, clearTransientErrorCmd()
 		}
-		if id := msg.Response.SessionID; id != "" && id != m.sessionID && msg.Response.Recording != nil && *msg.Response.Recording {
+		if id := msg.Response.SessionID; id != "" && id != m.sessionID {
 			m.sessionID = id
 			m.resetSpeakerOrder()
 		}
@@ -1596,19 +1646,16 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		// q / ctrl+c still quit so the banner can't trap the user.
 		switch msg.String() {
 		case KeyQuit, KeyQuitUpper, KeyCtrlC:
-			if m.client != nil {
-				m.client.Close()
-			}
-			if m.evClient != nil {
-				m.evClient.Close()
-			}
-			return m, tea.Quit
+			return m.quit()
 		}
 		m.showFirstLaunchBanner = false
 		writeFirstLaunchMarker()
 		return m, nil
 	}
 
+	if m.showHelp {
+		return m.helpKey(msg.String())
+	}
 	if m.archive.open {
 		if msg.String() != KeyCtrlC {
 			return m.archiveKey(msg)
@@ -1632,13 +1679,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.showErrorModal = false
 			return m, nil
 		case KeyQuit, KeyQuitUpper, KeyCtrlC:
-			if m.client != nil {
-				m.client.Close()
-			}
-			if m.evClient != nil {
-				m.evClient.Close()
-			}
-			return m, tea.Quit
+			return m.quit()
 		}
 		// Other keys are no-ops while the modal is open.
 		return m, nil
@@ -1646,14 +1687,11 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	switch msg.String() {
 	case KeyQuit, KeyQuitUpper, KeyCtrlC:
-		if m.client != nil {
-			m.client.Close()
-		}
-		if m.evClient != nil {
-			m.evClient.Close()
-		}
-		return m, tea.Quit
+		return m.quit()
 
+	case KeyHelp:
+		m.showHelp, m.helpScroll = true, 0
+		return m, nil
 	case "/":
 		m.archive = archiveView{open: true, recordings: true}
 		return m.loadArchive(0)
@@ -1705,9 +1743,10 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, healthPulseCmd(m.client, true)
 
 	case KeyDiscard:
-		if m.canDiscard() {
-			m.discard.target = m.sessionID
+		if !m.canDiscard() {
+			return m.quit()
 		}
+		m.discard.target = m.sessionID
 		return m, nil
 
 	case KeyToggleDuplicates:
@@ -1802,6 +1841,9 @@ func (m Model) View() string {
 		return "Initializing..."
 	}
 
+	if m.showHelp {
+		return m.renderHelp()
+	}
 	if m.archive.open {
 		return m.renderArchive()
 	}
