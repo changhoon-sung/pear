@@ -1355,7 +1355,10 @@ func TestFirstLaunchBannerRendersWhenSet(t *testing.T) {
 	m.height = 30
 
 	view := m.View()
-	if !strings.Contains(view, "always-on") {
+	if strings.Contains(view, "always-on") || strings.Contains(view, "Recording started") {
+		t.Error("first-launch banner must not claim recording is active")
+	}
+	if !strings.Contains(view, "Audio and text stay on this Mac") {
 		t.Errorf("first-launch banner not rendered; view=\n%s", view)
 	}
 	if !strings.Contains(view, "Press any key to dismiss") {

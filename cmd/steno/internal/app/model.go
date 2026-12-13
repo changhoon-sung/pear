@@ -90,13 +90,12 @@ const (
 )
 
 // firstLaunchMarkerFile is the on-disk marker that suppresses the
-// always-on consent banner after first dismissal. Lives in the same
+// first-launch banner after dismissal. Lives in the same
 // Application Support directory as the daemon socket and DB.
 const firstLaunchMarkerFile = ".independent_archive_seen"
 
-// firstLaunchBanner is the explicit consent disclosure shown on first
-// run when the marker file is absent. Adapted from the U9 plan section.
-const firstLaunchBanner = "Pear is now always-on. Recording started. Audio and text stay on this Mac until you delete them. Cloud recognition requires explicit selection. Press space to mark a session boundary, p to pause for 30 min, shift-p to pause indefinitely. Press any key to dismiss."
+// The first-launch banner can appear before the daemon reports its status.
+const firstLaunchBanner = "Audio and text stay on this Mac until you delete them. Cloud recognition requires explicit selection. Press space to mark a session boundary, p to pause for 30 min, shift-p to pause indefinitely. Press any key to dismiss."
 
 // defaultPauseAutoResumeSeconds is what the TUI sends with `p` (the
 // short-press pause). 30 minutes — matches the daemon-side default in
@@ -1904,7 +1903,7 @@ func (m Model) View() string {
 	return strings.Join(sections, "\n")
 }
 
-// renderFirstLaunchBanner shows the always-on consent disclosure.
+// renderFirstLaunchBanner shows storage, privacy and shortcut information.
 func (m Model) renderFirstLaunchBanner() string {
 	// Wrap the message to fit width. Use lipgloss border styling for
 	// visual prominence.
