@@ -203,9 +203,9 @@ func TestTranscriptCopyShortcut(t *testing.T) {
 	m.width, m.height = 72, 12
 	m.connected, m.client, m.engineStatus = true, &daemon.Client{}, StatusRecording
 	key := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'c'}}
-	next, _ := m.Update(key)
-	if !next.(Model).confirmCloud {
-		t.Fatal("live c should still ask before using cloud recognition")
+	next, action := m.Update(key)
+	if action != nil || next.(Model).modePending {
+		t.Fatal("live c must not change the engine")
 	}
 
 	r := &transcriptReader{}
@@ -219,7 +219,7 @@ func TestTranscriptCopyShortcut(t *testing.T) {
 	r.layout(m.width, m.height)
 	next, cmd = m.Update(key)
 	got := next.(Model)
-	if cmd == nil || got.confirmCloud || got.archive.job == nil || !strings.Contains(got.View(), "c Copy all") {
+	if cmd == nil || got.archive.job == nil || !strings.Contains(got.View(), "c Copy all") {
 		t.Fatal("reader c must copy instead of switching recognition")
 	}
 }

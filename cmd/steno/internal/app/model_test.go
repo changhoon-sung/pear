@@ -1215,16 +1215,16 @@ func TestErrorModalToggle(t *testing.T) {
 	m.width, m.height = 80, 24
 	m.client = &daemon.Client{}
 
-	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'e'}})
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'E'}})
 	got := updated.(Model)
 	if !got.showErrorModal {
-		t.Error("error modal should open on first 'e' press")
+		t.Error("error modal should open on first 'E' press")
 	}
 
-	updated, _ = got.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'e'}})
+	updated, _ = got.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'E'}})
 	got = updated.(Model)
 	if got.showErrorModal {
-		t.Error("error modal should close on second 'e' press")
+		t.Error("error modal should close on second 'E' press")
 	}
 }
 

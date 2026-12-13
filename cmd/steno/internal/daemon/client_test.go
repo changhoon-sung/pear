@@ -166,3 +166,14 @@ func TestClientReadEvents(t *testing.T) {
 		t.Errorf("event2 = %+v", ev2)
 	}
 }
+
+func TestMissingConnectionReturnsError(t *testing.T) {
+	for _, c := range []*Client{nil, {}} {
+		if _, err := c.ReadEvent(); err == nil {
+			t.Fatal("missing client read succeeded")
+		}
+		if _, err := c.SendCommand(Command{Cmd: "status"}); err == nil {
+			t.Fatal("missing client send succeeded")
+		}
+	}
+}

@@ -11,26 +11,18 @@ type shortcut struct {
 	key, label, compact string
 }
 
-// Keep the audio toggle first. Its label describes what pressing a will do.
+// The audio label describes what pressing a will do.
 func (m Model) renderFooter() string {
-	var hints []shortcut
+	hints := []shortcut{{"/", "Archive", "Archive"}}
 	if m.connected {
 		audio := "On"
 		if m.systemAudio {
 			audio = "Off"
 		}
-		hints = append(hints, shortcut{KeySystemAudio, "Sys Audio " + audio, "Sys " + audio})
-	}
-	hints = append(hints, shortcut{"/", "Archive", "Archive"})
-	if m.connected {
 		if m.engineStatus == StatusPaused {
 			hints = append(hints, shortcut{"p/P", "Resume", "Resume"})
 		} else {
 			hints = append(hints, shortcut{KeyPause, "Pause 30m", "30m"}, shortcut{KeyPauseIndefinite, "Pause", "Pause"})
-		}
-		model := "Cloud"
-		if m.recognitionModel == "nova-3" {
-			model = "Use local"
 		}
 		mode := "Low latency"
 		if m.lowLatencySupported {
@@ -43,10 +35,14 @@ func (m Model) renderFooter() string {
 		if m.hideDuplicates {
 			dups = "Show dups"
 		}
+		hints = append(hints, shortcut{KeyEngine, "Engine", "Engine"})
+		if m.recognitionModel != "nova-3" {
+			hints = append(hints, shortcut{"f", mode, "Latency"})
+		}
 		hints = append(hints,
-			shortcut{"c", model, model}, shortcut{"f", mode, "Latency"},
 			shortcut{KeyLanguage, "Language", "Lang"}, shortcut{"Shift+N", "New session", "New"},
 			shortcut{KeyErrorHistory, "Errors", "Errors"}, shortcut{KeyHealthPulse, "Health", "Health"},
+			shortcut{KeySystemAudio, "Sys Audio " + audio, "Sys " + audio},
 			shortcut{KeyToggleDuplicates, dups, "Dups"}, shortcut{"j/k", "Nav", "Nav"},
 			shortcut{"↑↓", "Scroll", "Scroll"})
 	}

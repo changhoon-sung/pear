@@ -39,12 +39,12 @@ type LanguageResponseMsg struct {
 }
 
 func languageCmd(client *daemon.Client, locale string, systemAudio bool) tea.Cmd {
-	return func() tea.Msg {
+	return onConnection(client, func() tea.Msg {
 		response, err := client.SendCommand(daemon.Command{
 			Cmd: "reconfigure", Locale: locale, SystemAudio: daemon.BoolPtr(systemAudio),
 		})
 		return LanguageResponseMsg{Response: response, Err: err}
-	}
+	})
 }
 
 func (m Model) handleLanguageKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {

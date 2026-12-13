@@ -38,7 +38,7 @@ func Connect(socketPath string) (*Client, error) {
 
 // Close shuts down the connection.
 func (c *Client) Close() error {
-	if c.conn != nil {
+	if c != nil && c.conn != nil {
 		return c.conn.Close()
 	}
 	return nil
@@ -46,6 +46,9 @@ func (c *Client) Close() error {
 
 // SendCommand sends a command and reads one response line.
 func (c *Client) SendCommand(cmd Command) (Response, error) {
+	if c == nil || c.conn == nil || c.scanner == nil {
+		return Response{}, net.ErrClosed
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -77,6 +80,9 @@ func (c *Client) SendCommand(cmd Command) (Response, error) {
 // ReadEvent reads the next NDJSON event line. Blocks until data arrives.
 // After calling Subscribe, use this in a loop to receive events.
 func (c *Client) ReadEvent() (Event, error) {
+	if c == nil || c.scanner == nil {
+		return Event{}, net.ErrClosed
+	}
 	if !c.scanner.Scan() {
 		if err := c.scanner.Err(); err != nil {
 			return Event{}, fmt.Errorf("read event: %w", err)

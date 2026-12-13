@@ -27,10 +27,10 @@ func TestLiveFooterWrapsCompleteShortcuts(t *testing.T) {
 				action = "a Sys Audio Off"
 			}
 			footer := ansi.Strip(m.renderFooter())
-			if !strings.Contains(strings.Split(footer, "\n")[0], action) {
-				t.Errorf("%dx%d: missing %q on first row: %q", width, height, action, footer)
+			if !strings.Contains(footer, action) || !strings.HasPrefix(footer, "/ Archive") || strings.Index(footer, action) < strings.Index(footer, "h Health") {
+				t.Errorf("%dx%d: missing or misplaced %q: %q", width, height, action, footer)
 			}
-			for _, item := range []string{"/ Archive", "p Pause 30m", "P Pause", "Shift+N New session", "l Language", "e Errors", "h Health", "d Hide dups", "q Quit"} {
+			for _, item := range []string{"/ Archive", "p Pause 30m", "P Pause", "Shift+N New session", "l Language", "e Engine", "E Errors", "h Health", "d Hide dups", "q Quit"} {
 				if strings.Count(footer, item) != 1 {
 					t.Errorf("width %d: broken shortcut %q in %q", width, item, footer)
 				}

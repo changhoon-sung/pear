@@ -6,7 +6,8 @@ package app
 //   - N     → demarcate (atomic session boundary), NOT start/stop.
 //   - p     → toggle pause with 30-min auto-resume.
 //   - P     → toggle pause indefinite (manual resume only).
-//   - e     → toggle the error-history modal (last 10 non-transient errors).
+//   - e     → choose the live transcription engine and settings.
+//   - E     → toggle the error-history modal (last 10 non-transient errors).
 //   - h     → run a real health pulse; on failure, restart daemon once and retry.
 //
 // `start` and `stop` are still valid commands on the wire but no longer
@@ -42,8 +43,8 @@ const (
 	// U9 keybinds.
 	KeyPause           = "p"
 	KeyPauseIndefinite = "P"
-	KeyErrorHistory    = "e"
-	KeyErrorHistoryUp  = "E"
+	KeyEngine          = "e"
+	KeyErrorHistory    = "E"
 	KeyEsc             = "esc"
 	KeyHealthPulse     = "h"
 	// System-audio toggle (protocol-level reconfigure).

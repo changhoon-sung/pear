@@ -43,20 +43,31 @@ Run `~/.local/bin/pear` to start the terminal UI and recording. Allow microphone
 | a | Toggle system audio |
 | l | Choose English or Korean |
 | f | Change between low latency and accurate local recognition |
-| c | Choose cloud recognition or return to local |
+| e | Choose the engine, recognition mode, language and audio input |
 | / | Open the archive |
 | d | Toggle display of marked duplicates |
 | j / k or arrows | Scroll |
-| e / h | Show errors or run the audible health check |
+| Shift+E | Open error history |
+| h | Run the audible health check |
 | q | Quit |
 
 Low latency is the default for new settings. It requests fast provisional results and asks Apple's analyzer to finalize after roughly 320 ms of quiet following a signal. The recognizer decides which text is final. Pauses in speech can split sentences, and background noise can prevent the quiet detector from firing. Press `f` for more context if accuracy suffers. Existing settings are respected.
+
+### Engine selection
+
+Press `e` for a side-by-side view of the current choices. Move between columns with ← and → or Tab. Use ↑ and ↓ to choose an option. Enter applies all changes in one reconfiguration and starts a new session. Esc cancels without changing capture. Applying an unchanged selection leaves the session intact.
+
+Apple Speech runs on this Mac with Low latency and Accurate modes. Deepgram Nova-3 streams audio to Deepgram. Its streaming mode is fixed. Language and input are selectable for both engines.
 
 ### Explicit cloud selection
 
 Local failures never activate a cloud provider. To enable the optional [Deepgram Nova-3](https://developers.deepgram.com/reference/speech-to-text/listen-streaming) path, supply `DEEPGRAM_API_KEY` in the launch environment. Having a key alone keeps capture local.
 
-Press `c`, then uppercase `Y` to send the enabled live inputs to Deepgram. The header shows the cloud model. Session boundaries and recovery keep this selection. Press `c` to return to local. Pause, stop, reconfiguration without a model, and a new daemon launch also return to local. Cloud use may incur charges. Playback can be captured again through system audio or the microphone, so pause recording before playing private material.
+Choose Deepgram Nova-3 under Backend, press Enter and review the inputs. Only uppercase `Y` authorizes sending those live inputs to Deepgram. The header shows the cloud model. Session boundaries and recovery keep this selection. Select Apple Speech and press Enter to return to local recognition. Pause, stop, reconfiguration without a model, and a new daemon launch also return to local. Cloud use may incur charges. Playback can be captured again through system audio or the microphone, so pause recording before playing private material.
+
+### Audible health check
+
+Pressing `h` makes macOS speak a short test phrase. Pear checks for the phrase in the transcript from each enabled input. It finishes when all inputs match. Headphones or muted speakers can prevent the microphone from hearing it. Each attempt defaults to 45 seconds. Failure can trigger capture recovery and one daemon restart, so the check can run for several minutes and interrupt recording.
 
 ## Session context
 

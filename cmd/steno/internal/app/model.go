@@ -322,7 +322,7 @@ type Model struct {
 	// DB
 	store            *db.Store
 	archive          archiveView
-	confirmCloud     bool
+	enginePicker     enginePicker
 	recognitionModel string
 
 	// Reconnect
@@ -434,53 +434,70 @@ func connectCmd() tea.Cmd {
 	}
 }
 
-// subscribeCmd sends a subscribe command on the event client and starts reading events.
-func subscribeCmd(evClient *daemon.Client) tea.Cmd {
+// Bubble Tea commands can finish after a disconnect or a health-pulse
+// restart. Keep their source so an old read never arms a second reader
+// on the new connection or tears it down with a stale error.
+type connectionMsg struct {
+	source *daemon.Client
+	body   tea.Msg
+}
+
+func onConnection(client *daemon.Client, cmd tea.Cmd) tea.Cmd {
+	if client == nil {
+		return nil
+	}
 	return func() tea.Msg {
+		return connectionMsg{source: client, body: cmd()}
+	}
+}
+
+func subscribeCmd(evClient *daemon.Client) tea.Cmd {
+	return onConnection(evClient, func() tea.Msg {
 		_, err := evClient.SendCommand(daemon.Command{Cmd: "subscribe"})
 		if err != nil {
 			return DaemonEventErrorMsg{Err: err}
 		}
-		return readEventCmd(evClient)()
-	}
+		return nextEvent(evClient)
+	})
 }
 
-// readEventCmd reads the next event from the event client.
-func readEventCmd(evClient *daemon.Client) tea.Cmd {
-	return func() tea.Msg {
-		ev, err := evClient.ReadEvent()
-		if err != nil {
-			return DaemonEventErrorMsg{Err: err}
-		}
-		return DaemonEventMsg{Event: ev}
+func nextEvent(client *daemon.Client) tea.Msg {
+	ev, err := client.ReadEvent()
+	if err != nil {
+		return DaemonEventErrorMsg{Err: err}
 	}
+	return DaemonEventMsg{Event: ev}
+}
+
+func readEventCmd(evClient *daemon.Client) tea.Cmd {
+	return onConnection(evClient, func() tea.Msg { return nextEvent(evClient) })
 }
 
 // statusCmd fetches daemon status.
 func statusCmd(client *daemon.Client) tea.Cmd {
-	return func() tea.Msg {
+	return onConnection(client, func() tea.Msg {
 		resp, err := client.SendCommand(daemon.Command{Cmd: "status"})
 		if err != nil {
 			return DaemonEventErrorMsg{Err: err}
 		}
 		return StatusResponseMsg{Response: resp}
-	}
+	})
 }
 
 // devicesCmd fetches available devices.
 func devicesCmd(client *daemon.Client) tea.Cmd {
-	return func() tea.Msg {
+	return onConnection(client, func() tea.Msg {
 		resp, err := client.SendCommand(daemon.Command{Cmd: "devices"})
 		if err != nil {
 			return DaemonEventErrorMsg{Err: err}
 		}
 		return DevicesResponseMsg{Response: resp}
-	}
+	})
 }
 
 // healthPulseCmd asks the daemon to run the real speaker-to-mic health pulse.
 func healthPulseCmd(client *daemon.Client, allowDaemonRestart bool) tea.Cmd {
-	return func() tea.Msg {
+	return onConnection(client, func() tea.Msg {
 		resp, err := client.SendCommand(daemon.HealthPulseCmd())
 		if err != nil {
 			return HealthPulseResponseMsg{
@@ -495,7 +512,7 @@ func healthPulseCmd(client *daemon.Client, allowDaemonRestart bool) tea.Cmd {
 			Response:           resp,
 			AllowDaemonRestart: allowDaemonRestart,
 		}
-	}
+	})
 }
 
 func restartDaemonForHealthPulseCmd() tea.Cmd {
@@ -524,7 +541,7 @@ func restartDaemonForHealthPulseCmd() tea.Cmd {
 
 // startCmd sends a start recording command.
 func startCmd(client *daemon.Client, device string, sysAudio bool) tea.Cmd {
-	return func() tea.Msg {
+	return onConnection(client, func() tea.Msg {
 		cmd := daemon.Command{
 			Cmd:         "start",
 			Device:      device,
@@ -535,7 +552,7 @@ func startCmd(client *daemon.Client, device string, sysAudio bool) tea.Cmd {
 			return DaemonEventErrorMsg{Err: err}
 		}
 		return StartResponseMsg{Response: resp}
-	}
+	})
 }
 
 // stopCmd sends a stop recording command.
@@ -543,35 +560,35 @@ func startCmd(client *daemon.Client, device string, sysAudio bool) tea.Cmd {
 // Retained on the protocol surface (and in the TUI command sender) for
 // scripting / diagnostic use; the U9 keybind no longer reaches it.
 func stopCmd(client *daemon.Client) tea.Cmd {
-	return func() tea.Msg {
+	return onConnection(client, func() tea.Msg {
 		resp, err := client.SendCommand(daemon.Command{Cmd: "stop"})
 		if err != nil {
 			return DaemonEventErrorMsg{Err: err}
 		}
 		return StopResponseMsg{Response: resp}
-	}
+	})
 }
 
 // pauseCmd sends a `pause` command with a finite auto-resume window. (U9)
 func pauseCmd(client *daemon.Client, autoResumeSeconds float64) tea.Cmd {
-	return func() tea.Msg {
+	return onConnection(client, func() tea.Msg {
 		resp, err := client.SendCommand(daemon.PauseCmd(autoResumeSeconds))
 		if err != nil {
 			return DaemonEventErrorMsg{Err: err}
 		}
 		return PauseResponseMsg{Response: resp}
-	}
+	})
 }
 
 // pauseIndefiniteCmd sends a `pause` command with no auto-resume. (U9)
 func pauseIndefiniteCmd(client *daemon.Client) tea.Cmd {
-	return func() tea.Msg {
+	return onConnection(client, func() tea.Msg {
 		resp, err := client.SendCommand(daemon.PauseIndefiniteCmd())
 		if err != nil {
 			return DaemonEventErrorMsg{Err: err}
 		}
 		return PauseResponseMsg{Response: resp}
-	}
+	})
 }
 
 // reconfigureCmd asks the daemon to apply a new capture configuration
@@ -579,35 +596,35 @@ func pauseIndefiniteCmd(client *daemon.Client) tea.Cmd {
 // start; the response carries the new sessionId and systemAudio flag, which
 // is handled like any other start (reusing StartResponseMsg).
 func reconfigureCmd(client *daemon.Client, systemAudio bool) tea.Cmd {
-	return func() tea.Msg {
+	return onConnection(client, func() tea.Msg {
 		resp, err := client.SendCommand(daemon.ReconfigureCmd(systemAudio))
 		if err != nil {
 			return DaemonEventErrorMsg{Err: err}
 		}
 		return StartResponseMsg{Response: resp}
-	}
+	})
 }
 
 // resumeCmd sends a `resume` command. (U9)
 func resumeCmd(client *daemon.Client) tea.Cmd {
-	return func() tea.Msg {
+	return onConnection(client, func() tea.Msg {
 		resp, err := client.SendCommand(daemon.ResumeCmd())
 		if err != nil {
 			return DaemonEventErrorMsg{Err: err}
 		}
 		return PauseResponseMsg{Response: resp}
-	}
+	})
 }
 
 // demarcateCmd sends a `demarcate` command (atomic session boundary). (U9)
 func demarcateCmd(client *daemon.Client) tea.Cmd {
-	return func() tea.Msg {
+	return onConnection(client, func() tea.Msg {
 		resp, err := client.SendCommand(daemon.DemarcateCmd())
 		if err != nil {
 			return DaemonEventErrorMsg{Err: err}
 		}
 		return DemarcateResponseMsg{Response: resp}
-	}
+	})
 }
 
 // clearPauseHintCmd clears the "press p to resume first" flash after 2s.
@@ -715,6 +732,12 @@ type storeOpenedMsg struct{ store *db.Store }
 
 // Update processes messages and returns the updated model and any commands.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if reply, ok := msg.(connectionMsg); ok {
+		if reply.source == nil || (reply.source != m.client && reply.source != m.evClient) {
+			return m, nil
+		}
+		msg = reply.body
+	}
 	switch msg := msg.(type) {
 
 	case archiveResult:
@@ -863,6 +886,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if shouldRestartForHealthPulse(r, msg.AllowDaemonRestart, m.healthPulseRestartAttempts) {
 			m.healthPulseRestartAttempts++
 			m.healthPulseRetryPending = true
+			m.enginePicker = enginePicker{}
+			m.modePending = false
+			m.pendingLanguage = ""
 			m.connected = false
 			m.statusText = "Restarting daemon for health pulse..."
 			m.healthPulseNotice = ""
@@ -946,11 +972,20 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case DaemonEventMsg:
+		if !m.connected || m.evClient == nil {
+			return m, nil
+		}
 		cmd := m.handleEvent(msg.Event)
 		// Continue reading events on event client
 		return m, tea.Batch(cmd, readEventCmd(m.evClient))
 
 	case DaemonEventErrorMsg:
+		if !m.connected {
+			return m, nil
+		}
+		m.enginePicker = enginePicker{}
+		m.modePending = false
+		m.pendingLanguage = ""
 		m.healthPulseNotice = ""
 		m.resetLevelMeters()
 		m.connected = false
@@ -968,6 +1003,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, reconnectCmd(m.reconnectAttempt)
 
 	case ReconnectTickMsg:
+		if m.connected || !m.reconnecting {
+			return m, nil
+		}
 		m.reconnectAttempt++
 		return m, connectCmd()
 
@@ -1621,15 +1659,8 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.archive.job.cancel()
 		}
 	}
-	if m.confirmCloud {
-		m.confirmCloud = false
-		if msg.String() == "Y" && m.client != nil && m.connected && !m.modePending && m.engineStatus != StatusPaused {
-			m.modePending = true
-			return m, recognitionCmd(m.client, "nova-3", m.systemAudio)
-		}
-		if msg.String() != KeyCtrlC {
-			return m, nil
-		}
+	if m.enginePicker.open && msg.String() != KeyQuit && msg.String() != KeyQuitUpper && msg.String() != KeyCtrlC {
+		return m.handleEngineKey(msg)
 	}
 
 	// Quit still reaches the normal quit handler while the picker is open.
@@ -1637,10 +1668,10 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.handleLanguageKey(msg)
 	}
 
-	// Error modal intercepts e / esc to close.
+	// Error modal intercepts E / esc to close.
 	if m.showErrorModal {
 		switch msg.String() {
-		case KeyErrorHistory, KeyErrorHistoryUp, KeyEsc:
+		case KeyErrorHistory, KeyEsc:
 			m.showErrorModal = false
 			return m, nil
 		case KeyQuit, KeyQuitUpper, KeyCtrlC:
@@ -1669,15 +1700,10 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "/":
 		m.archive = archiveView{open: true, recordings: true}
 		return m.loadArchive(0)
-	case "c":
-		if m.client == nil || !m.connected || m.modePending || m.pendingLanguage != "" || m.engineStatus == StatusPaused {
-			return m, nil
+	case KeyEngine:
+		if m.connected && m.client != nil && !m.modePending && m.pendingLanguage == "" {
+			m.enginePicker = enginePicker{open: true, draft: m.currentEngine()}
 		}
-		if m.recognitionModel == "nova-3" {
-			m.modePending = true
-			return m, recognitionCmd(m.client, "local", m.systemAudio)
-		}
-		m.confirmCloud = true
 		return m, nil
 	case KeyNewSession:
 		// U9: Shift+N = atomic session demarcate, never start/stop.
@@ -1714,12 +1740,15 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, pauseIndefiniteCmd(m.client)
 
-	case KeyErrorHistory, KeyErrorHistoryUp:
+	case KeyErrorHistory:
 		// U9: toggle error-history modal.
 		m.showErrorModal = !m.showErrorModal
 		return m, nil
 
 	case "f", "F":
+		if m.recognitionModel == "nova-3" {
+			return m, nil
+		}
 		if !m.connected || m.client == nil || m.modePending || m.pendingLanguage != "" {
 			return m, nil
 		}
@@ -1862,12 +1891,8 @@ func (m Model) View() string {
 	if m.archive.open {
 		return m.renderArchive()
 	}
-	if m.confirmCloud {
-		return strings.Join([]string{
-			m.renderHeader(), "", "Send live audio from the enabled inputs to Deepgram Nova-3?",
-			"The selection lasts across session boundaries until pause, stop or reconfiguration.",
-			"Press uppercase Y to send. Any other key cancels.",
-		}, "\n")
+	if m.enginePicker.open {
+		return m.renderEnginePicker()
 	}
 	top, bottom, height := m.liveFrame()
 	var panel string
@@ -1951,7 +1976,7 @@ func (m Model) renderTranscriptionUnavailableBanner() string {
 // renderErrorModal renders the U9 error-history overlay.
 func (m Model) renderErrorModal() string {
 	if len(m.errorHistory) == 0 {
-		body := ui.DimStyle.Render("No recent errors. (Press e or esc to close.)")
+		body := ui.DimStyle.Render("No recent errors. (Press E or Esc to close.)")
 		return ui.ErrorModalStyle.Render(body)
 	}
 	var lines []string
@@ -1961,7 +1986,7 @@ func (m Model) renderErrorModal() string {
 		ts := ui.TimestampStyle.Render(entry.Timestamp.Format("[15:04:05]"))
 		lines = append(lines, ts+" "+ui.ErrorTextStyle.Render(entry.Message))
 	}
-	lines = append(lines, ui.DimStyle.Render("Press e or esc to close."))
+	lines = append(lines, ui.DimStyle.Render("Press E or Esc to close."))
 	return ui.ErrorModalStyle.Render(strings.Join(lines, "\n"))
 }
 
@@ -1994,7 +2019,7 @@ func (m Model) renderHeader() string {
 		language += " → " + languageLabel(m.pendingLanguage) + "…"
 	}
 	mode := ""
-	if m.lowLatencySupported {
+	if m.lowLatencySupported && m.recognitionModel != "nova-3" {
 		mode = " [ACCURATE]"
 		if m.lowLatencyTranscription {
 			mode = " [LOW LATENCY]"
