@@ -981,8 +981,11 @@ func TestStatusBarPausedIndefinite(t *testing.T) {
 	m.width, m.height = 80, 24
 
 	bar := m.renderStatusBar()
-	if !strings.Contains(bar, "manual resume only") {
-		t.Errorf("status bar missing 'manual resume only': %q", bar)
+	if !strings.Contains(bar, "⏸ PAUSED") || strings.Contains(bar, "resume") {
+		t.Errorf("expected a concise pause indicator: %q", bar)
+	}
+	if !strings.Contains(m.renderFooter(), "p Resume") {
+		t.Error("missing resume shortcut")
 	}
 }
 

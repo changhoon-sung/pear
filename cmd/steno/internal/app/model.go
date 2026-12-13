@@ -2013,7 +2013,7 @@ func (m Model) modelStatusHint() string {
 // Priority order (per R12 + Refinements):
 //  1. ● REC                                          → engineStatus=recording
 //  2. ⏸ PAUSED — resumes in HH:MM (or MM:SS)         → engineStatus=paused, finite
-//  3. ⏸ PAUSED — manual resume only                  → engineStatus=paused, indefinite
+//  3. ⏸ PAUSED                                        → engineStatus=paused, indefinite
 //  4. ⚠ RECOVERING — gap Ns                          → engineStatus=recovering
 //  5. ✗ MIC_OR_SCREEN_PERMISSION_REVOKED — grant ... → permissionRevoked=true
 //  6. ✗ FAILED — see error                           → engineStatus=error
@@ -2039,18 +2039,14 @@ func (m Model) statusLabel() (label string, recordingish bool) {
 		return ui.RecordingDotStyle.Render("● REC"), true
 
 	case StatusPaused:
-		if m.pausedIndefinitely {
-			return ui.PausedStyle.Render("⏸ PAUSED — manual resume only"), false
-		}
-		if m.pauseExpiresAt != nil {
+		if !m.pausedIndefinitely && m.pauseExpiresAt != nil {
 			remaining := time.Until(*m.pauseExpiresAt)
 			if remaining < 0 {
 				remaining = 0
 			}
 			return ui.PausedStyle.Render(fmt.Sprintf("⏸ PAUSED — resumes in %s", formatPauseRemaining(remaining))), false
 		}
-		// Paused but no expiry data yet (race between status fetch and
-		// pause_state event). Render conservatively.
+		// An indefinite pause or a pending expiry has no countdown.
 		return ui.PausedStyle.Render("⏸ PAUSED"), false
 
 	case StatusRecovering:
