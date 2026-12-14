@@ -93,7 +93,6 @@ pear/
 ├── CLAUDE.md
 ├── README.md
 ├── Makefile                       # Build, sign, test, run (start here)
-├── app/                           # PearApp and PearCore
 ├── daemon/                        # Swift daemon (pear-daemon)
 │   ├── Package.swift
 │   ├── Resources/                 # Entitlements + Info.plist for signing
@@ -130,7 +129,7 @@ pear/
 
 ```bash
 make build            # Build daemon (release) + pear
-make test             # Run local daemon, CLI and app tests
+make test             # Run daemon and CLI tests
 make run-daemon       # Build, sign, and run daemon (debug mode)
 make run-pear         # Build and run TUI
 make run-mcp          # Build and run MCP server

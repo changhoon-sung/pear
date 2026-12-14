@@ -1,7 +1,6 @@
 .PHONY: version-sync check-version build build-daemon build-daemon-debug build-pear \
        sign-daemon sign-daemon-debug \
        run-daemon run-pear run-mcp run-local \
-       build-app run-app test-app clean-app \
        test test-daemon test-pear test-live \
        clean install
 
@@ -71,7 +70,7 @@ run-local:
 
 # --- Test ---
 
-test: check-version test-daemon test-pear test-app
+test: check-version test-daemon test-pear
 
 # --- Version ---
 
@@ -121,32 +120,3 @@ install: sign-daemon build-pear
 	@echo "Installed to $(PREFIX):"
 	@echo "  $(PREFIX)/$(DAEMON_BIN)"
 	@echo "  $(PREFIX)/$(PEAR_BIN)  (TUI default, --mcp for MCP server)"
-
-# --- macOS App (SwiftUI) ---
-# A native front-end to the daemon. Assembled into a signed .app bundle so it
-# runs as a proper GUI/menu-bar app (the bare SwiftPM binary lacks an
-# Info.plist and won't activate correctly).
-APP_DIR        = app
-APP_RELEASE    = $(APP_DIR)/.build/release
-APP_BIN        = PearApp
-APP_BUNDLE     = $(APP_DIR)/.build/Pear.app
-APP_INFO_PLIST = $(APP_DIR)/Resources/Info.plist
-
-build-app:
-	cd $(APP_DIR) && swift build -c release --product PearApp
-	@rm -rf "$(APP_BUNDLE)"
-	@mkdir -p "$(APP_BUNDLE)/Contents/MacOS" "$(APP_BUNDLE)/Contents/Resources"
-	@cp "$(APP_RELEASE)/$(APP_BIN)" "$(APP_BUNDLE)/Contents/MacOS/$(APP_BIN)"
-	@cp "$(APP_INFO_PLIST)" "$(APP_BUNDLE)/Contents/Info.plist"
-	@codesign --force --deep --sign "$(CODESIGN_IDENTITY)" "$(APP_BUNDLE)" >/dev/null 2>&1 || true
-	@echo "Built $(APP_BUNDLE)"
-
-run-app: build-app
-	open "$(APP_BUNDLE)"
-
-test-app:
-	cd $(APP_DIR) && swift test
-
-clean-app:
-	cd $(APP_DIR) && swift package clean
-	rm -rf "$(APP_BUNDLE)"
