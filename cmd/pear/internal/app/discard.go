@@ -60,9 +60,7 @@ func (m Model) finishDiscard(msg discardResponseMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) quit() (tea.Model, tea.Cmd) {
-	m.client.Close()
-	m.evClient.Close()
-	m.client, m.evClient, m.connected = nil, nil, false
+	m.closeClients()
 	return m, tea.Quit
 }
 

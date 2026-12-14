@@ -3,6 +3,8 @@ package app
 import (
 	"math"
 	"time"
+
+	"pear/internal/ui"
 )
 
 const meterCells = 8
@@ -77,4 +79,27 @@ func renderSmoothedMeter(label string, raw float32, meter meterEnvelope, now tim
 		return renderLevelMeter(label, raw)
 	}
 	return renderMeterCells(label, meter.cellsAt(now))
+}
+
+func renderLevelMeter(label string, level float32) string {
+	return renderMeterCells(label, int(math.Round(meterFraction(level)*meterCells)))
+}
+
+func renderMeterCells(label string, filled int) string {
+	source := ui.MicLabelStyle
+	if label == "SYS" {
+		source = ui.SysLabelStyle
+	}
+	var bar string
+	for i := 0; i < meterCells; i++ {
+		switch {
+		case i >= filled:
+			bar += ui.LevelEmptyStyle.Render("░")
+		case float32(i)/float32(meterCells) > 0.6:
+			bar += ui.LevelPeakStyle.Render("█")
+		default:
+			bar += source.Render("█")
+		}
+	}
+	return source.Render(label) + " " + bar
 }
