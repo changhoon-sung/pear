@@ -2,15 +2,10 @@
 
 ---
 
-## STOP - READ THIS BEFORE ANY CODE CHANGES
+## Working on Pear
 
-**BEFORE modifying ANY code file, you MUST:**
-
-1. Create a feature/fix branch - NEVER commit directly to `main`
-2. Create a worktree for the branch
-3. Open a PR on first push
-
----
+Work directly on local `main`. Keep changes focused and verify them before
+committing. Push only when requested.
 
 ## Local builds
 
@@ -67,7 +62,7 @@ Pear is a two-process system:
 
 ## Tech Stack
 
-- **Daemon**: Swift 6.2+, swift-argument-parser, GRDB (SQLite), SpeechAnalyzer API (macOS 26)
+- **Daemon**: Xcode 27, Swift 6.4, swift-argument-parser, GRDB (SQLite), SpeechAnalyzer API (macOS 26)
 - **Pear**: Go 1.24+, bubbletea, lipgloss, mcp-go, modernc.org/sqlite (pure Go, no CGo)
 - **IPC**: Unix domain socket, NDJSON (newline-delimited JSON)
 - **Testing**: Swift Testing framework (daemon), Go testing (pear)
@@ -124,9 +119,9 @@ pear/
 │       ├── db/                    # SQLite read-only queries (shared TUI + MCP)
 │       ├── mcp/                   # MCP tool handlers
 │       └── ui/                    # Lipgloss styles
-├── schema/                        # SQLite schema contract (README.md)
-├── changes/                       # Change documentation per PR
-└── .githooks/                     # Pre-push test runner (runs make test)
+├── docs/intent/                   # Product goals and constraints
+├── schema/                        # SQLite schema contract
+└── scripts/                       # Local development and measurements
 ```
 
 ---
@@ -135,7 +130,7 @@ pear/
 
 ```bash
 make build            # Build daemon (release) + pear
-make test             # Run ALL tests (daemon + pear)
+make test             # Run local daemon, CLI and app tests
 make run-daemon       # Build, sign, and run daemon (debug mode)
 make run-pear         # Build and run TUI
 make run-mcp          # Build and run MCP server
@@ -164,16 +159,6 @@ Use `make run-daemon` instead, which builds, signs, and runs the debug binary.
 entitlement that requires a provisioning profile. CLI binaries can't embed
 profiles, so AMFI kills the process (SIGKILL). macOS 26 SpeechAnalyzer
 does not need this entitlement.
-
----
-
-## Git Worktree Workflow
-
-```bash
-# From the repository root after checking the global ignore file
-git worktree add .worktree/feature-NAME -b feature/NAME
-cd .worktree/feature-NAME
-```
 
 ---
 
@@ -234,13 +219,6 @@ not the restore, is the part that keeps `make test` safe.
 - Swift: Tests mirror source structure — `Models/Transcript.swift` → `Models/TranscriptTests.swift`
 - Go: Tests live alongside source — `daemon/client.go` → `daemon/client_test.go`
 - Mocks go in `Tests/.../Mocks/` (Swift) or `internal/testutil/` (Go)
-
-### Test Attestation
-
-Every commit must include:
-```
-[pear-tests-passed: X tests in Ys]
-```
 
 ---
 
@@ -332,19 +310,6 @@ for try await result in transcriber.results {
 - Using `AsyncParsableCommand` with `dispatchMain()` (crashes — use `ParsableCommand`)
 - Calling `SpeechAnalyzer.start()` off the main actor (crashes with SIGTRAP)
 - **NEVER fall back to legacy speech APIs** (`SFSpeechRecognizer`, `SFSpeechAudioBufferRecognitionRequest`). The solution to SpeechAnalyzer/SpeechTranscriber issues is always to fix the runtime environment (main RunLoop, `@MainActor`, `dispatchMain()`), not to downgrade APIs. Local recognition uses macOS 26 `SpeechAnalyzer`/`SpeechTranscriber`. Only an explicit Nova-3 selection may send audio to Deepgram.
-
----
-
-## Pre-Push Checklist
-
-Before pushing any branch, verify:
-
-1. **Run the full test suite**: `make test` (runs both `test-daemon` and `test-pear`)
-2. **Verify the build succeeds**: `make build` (release build for both daemon and pear)
-3. **Include test attestation** in the commit message: `[pear-tests-passed: X tests in Ys]`
-4. **No warnings or errors** in either the Swift or Go build output
-
-The `.githooks/pre-push` hook runs `make test` automatically, but run it manually first to catch failures before the push attempt.
 
 ---
 
