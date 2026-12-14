@@ -869,8 +869,7 @@ public actor RecordingEngine {
 
     /// Sweep stranded `active` sessions to `interrupted`, then auto-start
     /// recording into a fresh active session. Used on daemon start
-    /// (LaunchAgent relaunch, login, post-crash) to fulfil R1/R9: the
-    /// daemon must not land in `idle` after first launch.
+    /// to recover interrupted sessions while respecting an existing pause.
     ///
     /// Sequencing (load-bearing — see PR #33 review feedback):
     ///   1. Orphan sweep (no permission gate, no pause gate) — R9 says

@@ -55,16 +55,6 @@ wait_for_exit() {
   return 1
 }
 
-stop_launchd_daemon() {
-  local label="com.pear.daemon"
-  local plist="$HOME/Library/LaunchAgents/$label.plist"
-
-  if [ -f "$plist" ]; then
-    printf 'Stopping launchd job %s if loaded...\n' "$label"
-    launchctl bootout "gui/$(id -u)/$label" >/dev/null 2>&1 || true
-  fi
-}
-
 stop_running_daemons() {
   local pids
 
@@ -132,7 +122,6 @@ make -C "$root" sign-daemon-debug build-pear
 [ -x "$pear_bin" ] || die "pear binary was not built at $pear_bin"
 
 if [ "$kill_daemons" -eq 1 ]; then
-  stop_launchd_daemon
   stop_running_daemons
   clean_stale_runtime_files
 else

@@ -3,10 +3,7 @@ import Foundation
 /// Refuses to start the daemon on pre-macOS-26 systems.
 ///
 /// The daemon depends on macOS 26's `SpeechAnalyzer` / `SpeechTranscriber` APIs
-/// and the `Package.swift` deployment target is `.macOS(.v26)`. In practice the
-/// dynamic linker will reject a binary built against macOS 26 on an older system,
-/// but a clear, attributable failure is much friendlier than a launch loop in
-/// launchd's KeepAlive policy.
+/// and the package targets macOS 26.
 ///
 /// We deliberately use a runtime check (`OperatingSystemVersion`) instead of
 /// `#available`, since `#available` is compile-time and the binary already

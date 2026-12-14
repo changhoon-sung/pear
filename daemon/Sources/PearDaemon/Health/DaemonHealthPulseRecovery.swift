@@ -26,14 +26,11 @@ public struct DaemonHealthPulseRecovery: HealthPulseRecovering {
         }
     }
 
-    /// Conservative default: emit a clear failure instead of unexpectedly
-    /// killing the daemon from inside a socket command. Launchd/full restart can
-    /// be wired by a future supervisor without changing the coordinator tests.
     public static func defaultDaemonRestart() async throws {
         throw NSError(
             domain: "PearHealthPulse",
             code: 1,
-            userInfo: [NSLocalizedDescriptionKey: "Full daemon restart requires launchd/supervisor handoff; leaving loud failure surfaced"]
+            userInfo: [NSLocalizedDescriptionKey: "Restart Pear from the terminal to restart the daemon."]
         )
     }
 }

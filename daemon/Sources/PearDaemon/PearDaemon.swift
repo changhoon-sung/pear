@@ -7,7 +7,7 @@ struct PearDaemon: ParsableCommand {
         commandName: "pear-daemon",
         abstract: "Headless recording, transcription, and archive daemon for Pear",
         version: PearVersion.current,
-        subcommands: [RunCommand.self, PrepareDatabaseCommand.self, MaintainCommand.self, ArchiveCommand.self, StatusCommand.self, InstallCommand.self, UninstallCommand.self],
+        subcommands: [RunCommand.self, PrepareDatabaseCommand.self, MaintainCommand.self, ArchiveCommand.self, StatusCommand.self],
         defaultSubcommand: RunCommand.self
     )
 }

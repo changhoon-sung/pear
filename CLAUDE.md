@@ -98,7 +98,7 @@ pear/
 │   ├── Resources/                 # Entitlements + Info.plist for signing
 │   ├── Sources/PearDaemon/
 │   │   ├── PearDaemon.swift       # @main entry point
-│   │   ├── Commands/              # run, status, install, uninstall
+│   │   ├── Commands/              # run, status, archive, maintain
 │   │   ├── Audio/                 # AudioSource protocol + SystemAudioSource
 │   │   ├── Engine/                # RecordingEngine, SpeechRecognizerFactory
 │   │   ├── Dispatch/              # CommandDispatcher, EventBroadcaster

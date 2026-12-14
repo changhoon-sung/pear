@@ -74,7 +74,7 @@ public protocol SystemPowerNotifier: AnyObject, Sendable {
 /// and `IONotificationPortSetDispatchQueue(port, DispatchQueue.main)`.
 ///
 /// This is the IOKit-not-NSWorkspace branch from the plan's "Key
-/// Technical Decisions" — the daemon is a launchd-managed CLI binary,
+/// Technical Decisions" — the daemon is a CLI process,
 /// not an AppKit app, so we register against IOKit directly. The
 /// notification port is routed through libdispatch (NOT via
 /// `CFRunLoopAddSource`, which is incompatible with the daemon's
