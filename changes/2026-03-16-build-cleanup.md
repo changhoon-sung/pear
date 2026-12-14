@@ -2,7 +2,7 @@
 
 ## Why
 
-Running Steno required knowing a multi-step incantation: `swift build` then
+Running Pear required knowing a multi-step incantation: `swift build` then
 `codesign` with the right entitlements then run the binary directly (because
 `swift run` skips code-signing and crashes). The entitlements file was
 incomplete, the build script only covered the legacy monolith, and the
@@ -29,7 +29,7 @@ stale `Scripts/build-signed.sh`. Updated docs.
 
 ## Testing
 
-[steno-tests-passed: 343 tests (169 daemon + 37 TUI + 137 legacy)]
+[pear-tests-passed: 343 tests (169 daemon + 37 TUI + 137 legacy)]
 
 ## What's Next
 

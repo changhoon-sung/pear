@@ -113,7 +113,7 @@ pass; the affected test (`permissionDeniedThrows`) just relies on
 - Manual: `make run-daemon` + press Space in TUI now starts
   recording without the false "Missing permissions" error
 
-[steno-tests-passed: 343 tests (169 daemon + 37 TUI + 137 legacy)]
+[pear-tests-passed: 343 tests (169 daemon + 37 TUI + 137 legacy)]
 
 ## What's Next
 

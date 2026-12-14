@@ -84,7 +84,7 @@ short topics.
 
 ## Testing
 
-[steno-tests-passed: 343 tests (169 daemon + 37 TUI + 137 legacy)]
+[pear-tests-passed: 343 tests (169 daemon + 37 TUI + 137 legacy)]
 
 New tests in `tui/internal/db/store_test.go`:
 

@@ -27,18 +27,18 @@ explaining it.
 So the fetch is bracketed by two lines that say what is happening:
 
 ```
-[19:39:53] [INFO] [Steno] Preparing diarization models. A first run downloads them (~277MB)
+[19:39:53] [INFO] [Pear] Preparing diarization models. A first run downloads them (~277MB)
   and retries transient failures — FluidAudio download warnings below are expected and
   self-healing. Transcription works without speaker labels until this finishes.
    … library warnings …
-[19:40:51] [INFO] [Steno] Diarization models ready after 58.2s. Speaker labels are live.
+[19:40:51] [INFO] [Pear] Diarization models ready after 58.2s. Speaker labels are live.
 ```
 
 and on genuine failure, a line that distinguishes it from the retries and says what still
 works:
 
 ```
-[ERROR] [Steno] Diarization models unavailable after 12.4s: <reason>.
+[ERROR] [Pear] Diarization models unavailable after 12.4s: <reason>.
   Recording and transcription continue without speaker labels.
 ```
 

@@ -40,7 +40,7 @@ MainView (SwiftTUI)
 - Manual testing with MacBook Air microphone and external devices
 - Verified permission flows for microphone and speech recognition
 
-[steno-tests-passed: 25 tests in 0.2s]
+[pear-tests-passed: 25 tests in 0.2s]
 
 ## What's Next
 

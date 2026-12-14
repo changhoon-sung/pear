@@ -104,7 +104,7 @@ This is units **U11/U12** of the plan.
      not an FK violation. Tested explicitly.
 - **90-day retention guard.** At daemon start, run `DELETE FROM sessions
   WHERE endedAt IS NOT NULL AND endedAt < (now - retentionDays * 86400)`
-  with cascade. Default 90 days, configurable via `StenoSettings`. This
+  with cascade. Default 90 days, configurable via `PearSettings`. This
   is the minimum hedge against unbounded growth so the always-on default
   can ship; a more sophisticated retention policy is still deferred.
 
@@ -122,7 +122,7 @@ This is units **U11/U12** of the plan.
 - **Audio-level guard at -25 dBFS.** Passive room pickup from laptop
   speakers is consistently below -25; actively-spoken content from the
   laptop user is consistently above. The threshold isn't sacred — it's
-  in `StenoSettings` — but the default lands in the right region from
+  in `PearSettings` — but the default lands in the right region from
   bench testing.
 - **NULL `mic_peak_db` skips the guard.** Pre-Cluster-2 segments don't
   have peak data, and we shouldn't refuse to dedup them just because
@@ -185,7 +185,7 @@ This is units **U11/U12** of the plan.
   FK violation); 90-day retention deletes 100d-old sessions and keeps
   30d-old.
 
-`[steno-tests-passed: 442 tests in 5.3s]` (352 Swift + 90 Go) per commit
+`[pear-tests-passed: 442 tests in 5.3s]` (352 Swift + 90 Go) per commit
 attestation.
 
 ## What's Next

@@ -11,7 +11,7 @@ reviewed: 2026-04-25
 
 ## Overview
 
-Shift Steno from a manual start/stop recorder to an **always-on capture daemon** that records continuously, self-heals across system events without losing data, and deduplicates the mic/system-audio overlap at storage time. Spacebar in the TUI is repurposed from a record toggle to a session demarcation action; a new `p` keybind provides a privacy pause with auto-resume.
+Shift Pear from a manual start/stop recorder to an **always-on capture daemon** that records continuously, self-heals across system events without losing data, and deduplicates the mic/system-audio overlap at storage time. Spacebar in the TUI is repurposed from a record toggle to a session demarcation action; a new `p` keybind provides a privacy pause with auto-resume.
 
 The user-visible value: it becomes effectively impossible to "forget to start recording" or to silently lose a session to a sleep/wake cycle, AirPods reconnect, or recognizer crash, while remaining easy to pause when privacy is needed.
 
@@ -72,32 +72,32 @@ This plan implements all four plus empty-session pruning, a new health surface i
 
 ### Relevant Code and Patterns
 
-- `daemon/Sources/StenoDaemon/Engine/RecordingEngine.swift` — the actor that owns recording lifecycle; the seam where the new supervisor methods live. Today's `handleRecognizerError(_:)` (~line 257) only emits a transient error and lets the recognizer task die — extending it to "emit AND restart with bounded backoff" is the most concrete present-vs-target gap.
-- `daemon/Sources/StenoDaemon/Engine/RecordingEngineDelegate.swift` — `EngineStatus` enum (`idle`, `starting`, `recording`, `stopping`, `error`); needs new states `paused` and `recovering`. `RecordingEvent` cases are the channel for new `health`, `recovering`, and `healed` events.
-- `daemon/Sources/StenoDaemon/Audio/SystemAudioSource.swift` — SCStream owner; needs error-code-aware delegate handling (currently the stream is constructed with `delegate: nil`) and rebuild-with-backoff logic. The `streamOutput` is already stored as an instance property — preserve that pattern through rebuild (`SCStream` retains outputs weakly, so a local-variable output would silently fail).
-- `daemon/Sources/StenoDaemon/Engine/DefaultAudioSourceFactory.swift` — currently builds an `AVAudioEngine` inline; the rebuild path needs to live in a longer-lived helper that survives engine teardown.
-- `daemon/Sources/StenoDaemon/Storage/DatabaseConfiguration.swift` — GRDB migration registration (lines 61, 110, 116). Migrations follow `YYYYMMDD_NNN_description` naming; next is `20260425_001_*`.
-- `daemon/Sources/StenoDaemon/Storage/SQLiteTranscriptRepository.swift` — single per-segment write path; new dedup queries and the heal-marker write extend this layer.
-- `daemon/Sources/StenoDaemon/Services/RollingSummaryCoordinator.swift` — the canonical "load → filter uncovered → process → persist" cursor pattern; the dedup background worker mirrors this shape with a per-session `last_deduped_segment_seq` cursor for idempotent restart.
-- `daemon/Sources/StenoDaemon/Services/SummarizationService.swift` + `FoundationModelSummarizationService.swift` + `AnthropicSummarizationService.swift` — protocol-with-two-backends pattern; future LLM dedup tier can mirror this if it's ever added.
-- `daemon/Sources/StenoDaemon/Infrastructure/LaunchdPlist.swift` (lines 29-33) — `KeepAlive { SuccessfulExit = false }`. Audit `SignalHandler.swift` to confirm unexpected exits propagate non-zero so launchd actually relaunches.
-- `daemon/Sources/StenoDaemon/Infrastructure/SignalHandler.swift` — exit-code policy lives here.
-- `daemon/Sources/StenoDaemon/Commands/RunCommand.swift` — `ParsableCommand` + `dispatchMain()` is the load-bearing runtime structure; new IOKit power source must register against `DispatchQueue.main` (via `IONotificationPortSetDispatchQueue`) from this same boundary, not from inside the actor. **Do NOT use `CFRunLoopAddSource(CFRunLoopGetMain(), ...)` — `dispatchMain()` parks the main thread on libdispatch and never pumps a CFRunLoop, so CFRunLoop-registered sources never fire.**
-- `daemon/Sources/StenoDaemon/Dispatch/EventBroadcaster.swift` — adds new event types (`health`, `recovering`, `healed`).
-- `daemon/Sources/StenoDaemon/Socket/DaemonProtocol.swift` — adds new commands (`pause`, `resume`, `demarcate`) and event payloads.
-- `cmd/steno/internal/daemon/protocol.go` — Go-side mirror of the new commands and events.
-- `cmd/steno/internal/app/model.go` (lines 549–561, 742–767, 1060–1062) — spacebar binding, status bar rendering, error bar; central to the TUI changes.
-- `cmd/steno/internal/db/store.go` — read-only SQLite reader; new dedup-aware queries must default to `WHERE duplicate_of IS NULL`.
+- `daemon/Sources/PearDaemon/Engine/RecordingEngine.swift` — the actor that owns recording lifecycle; the seam where the new supervisor methods live. Today's `handleRecognizerError(_:)` (~line 257) only emits a transient error and lets the recognizer task die — extending it to "emit AND restart with bounded backoff" is the most concrete present-vs-target gap.
+- `daemon/Sources/PearDaemon/Engine/RecordingEngineDelegate.swift` — `EngineStatus` enum (`idle`, `starting`, `recording`, `stopping`, `error`); needs new states `paused` and `recovering`. `RecordingEvent` cases are the channel for new `health`, `recovering`, and `healed` events.
+- `daemon/Sources/PearDaemon/Audio/SystemAudioSource.swift` — SCStream owner; needs error-code-aware delegate handling (currently the stream is constructed with `delegate: nil`) and rebuild-with-backoff logic. The `streamOutput` is already stored as an instance property — preserve that pattern through rebuild (`SCStream` retains outputs weakly, so a local-variable output would silently fail).
+- `daemon/Sources/PearDaemon/Engine/DefaultAudioSourceFactory.swift` — currently builds an `AVAudioEngine` inline; the rebuild path needs to live in a longer-lived helper that survives engine teardown.
+- `daemon/Sources/PearDaemon/Storage/DatabaseConfiguration.swift` — GRDB migration registration (lines 61, 110, 116). Migrations follow `YYYYMMDD_NNN_description` naming; next is `20260425_001_*`.
+- `daemon/Sources/PearDaemon/Storage/SQLiteTranscriptRepository.swift` — single per-segment write path; new dedup queries and the heal-marker write extend this layer.
+- `daemon/Sources/PearDaemon/Services/RollingSummaryCoordinator.swift` — the canonical "load → filter uncovered → process → persist" cursor pattern; the dedup background worker mirrors this shape with a per-session `last_deduped_segment_seq` cursor for idempotent restart.
+- `daemon/Sources/PearDaemon/Services/SummarizationService.swift` + `FoundationModelSummarizationService.swift` + `AnthropicSummarizationService.swift` — protocol-with-two-backends pattern; future LLM dedup tier can mirror this if it's ever added.
+- `daemon/Sources/PearDaemon/Infrastructure/LaunchdPlist.swift` (lines 29-33) — `KeepAlive { SuccessfulExit = false }`. Audit `SignalHandler.swift` to confirm unexpected exits propagate non-zero so launchd actually relaunches.
+- `daemon/Sources/PearDaemon/Infrastructure/SignalHandler.swift` — exit-code policy lives here.
+- `daemon/Sources/PearDaemon/Commands/RunCommand.swift` — `ParsableCommand` + `dispatchMain()` is the load-bearing runtime structure; new IOKit power source must register against `DispatchQueue.main` (via `IONotificationPortSetDispatchQueue`) from this same boundary, not from inside the actor. **Do NOT use `CFRunLoopAddSource(CFRunLoopGetMain(), ...)` — `dispatchMain()` parks the main thread on libdispatch and never pumps a CFRunLoop, so CFRunLoop-registered sources never fire.**
+- `daemon/Sources/PearDaemon/Dispatch/EventBroadcaster.swift` — adds new event types (`health`, `recovering`, `healed`).
+- `daemon/Sources/PearDaemon/Socket/DaemonProtocol.swift` — adds new commands (`pause`, `resume`, `demarcate`) and event payloads.
+- `cmd/pear/internal/daemon/protocol.go` — Go-side mirror of the new commands and events.
+- `cmd/pear/internal/app/model.go` (lines 549–561, 742–767, 1060–1062) — spacebar binding, status bar rendering, error bar; central to the TUI changes.
+- `cmd/pear/internal/db/store.go` — read-only SQLite reader; new dedup-aware queries must default to `WHERE duplicate_of IS NULL`.
 - `schema/README.md` — the contract between the Swift writer and the Go reader; updated in lockstep with any schema migration.
-- `daemon/Tests/StenoDaemonTests/Engine/` and `daemon/Tests/StenoDaemonTests/Mocks/` — Swift Testing framework with mock factories for engine-level testing; pattern to follow for new supervisor tests.
+- `daemon/Tests/PearDaemonTests/Engine/` and `daemon/Tests/PearDaemonTests/Mocks/` — Swift Testing framework with mock factories for engine-level testing; pattern to follow for new supervisor tests.
 
 ### Institutional Learnings
 
 - This repo uses `changes/` for institutional knowledge (no `docs/solutions/` directory exists). Capture a `changes/2026-04-25-always-on-recording.md` retrospective when this lands.
-- **SpeechAnalyzer must run on `@MainActor` with `dispatchMain()` keeping the main RunLoop alive** — every restart path must funnel through `Task { @MainActor in ... }.value`. Off-main starts SIGTRAP (origin: `changes/2026-02-08-1400-steno-daemon.md`, `CLAUDE.md` "macOS 26 Speech API Notes"). **Never fall back to `SFSpeechRecognizer`** — the fix for any SpeechAnalyzer issue is to repair the runtime environment, not downgrade APIs.
+- **SpeechAnalyzer must run on `@MainActor` with `dispatchMain()` keeping the main RunLoop alive** — every restart path must funnel through `Task { @MainActor in ... }.value`. Off-main starts SIGTRAP (origin: `changes/2026-02-08-1400-pear-daemon.md`, `CLAUDE.md` "macOS 26 Speech API Notes"). **Never fall back to `SFSpeechRecognizer`** — the fix for any SpeechAnalyzer issue is to repair the runtime environment, not downgrade APIs.
 - **SCStream was deliberately chosen over Core Audio process taps** because Core Audio Taps don't surface in TCC for CLI binaries (origin: `changes/2026-02-07-multi-source-audio-capture.md`). Don't revisit during planning — and expect SCStream restarts to flicker the macOS orange recording indicator, which the user will see during heals.
 - **Topic stability pattern (PR #10)** — additive, immutable, non-destructive. The same posture applies to dedup marks: write-once advisory metadata, never silently flip back.
-- **GRDB migration pattern** — register in `DatabaseConfiguration.swift`, document in `schema/README.md`, extend `cmd/steno/internal/db/models.go` in lockstep. **WAL must be explicitly enabled on the writer** — today's `DatabaseConfiguration` only sets `PRAGMA foreign_keys = ON`, and a read-only DSN cannot change `journal_mode`. U2 adds `PRAGMA journal_mode = WAL` to `prepareDatabase` so concurrent reads from the Go TUI don't serialize against migration writes.
+- **GRDB migration pattern** — register in `DatabaseConfiguration.swift`, document in `schema/README.md`, extend `cmd/pear/internal/db/models.go` in lockstep. **WAL must be explicitly enabled on the writer** — today's `DatabaseConfiguration` only sets `PRAGMA foreign_keys = ON`, and a read-only DSN cannot change `journal_mode`. U2 adds `PRAGMA journal_mode = WAL` to `prepareDatabase` so concurrent reads from the Go TUI don't serialize against migration writes.
 - **Multi-source v1 plan precedent** — risky unknowns got a throwaway-prototype spike before commitment. The same approach applies to SpeechAnalyzer sleep/wake behavior (Risk #4 from brainstorm). U1 below is that spike.
 
 ### External References
@@ -128,7 +128,7 @@ This plan implements all four plus empty-session pruning, a new health surface i
 - **Empty-session prune is a write-time decision.** At session close, count segments + non-dup char total + duration; if any of the three thresholds trips, delete cascade. No background sweep.
 - **Device-change detection compares Core Audio UID** (`kAudioHardwarePropertyDefaultInputDevice`) before and after the configuration-change notification fires.
 - **Daemon-start sweep:** any session with `status='active'` and `endedAt IS NULL` at daemon start is an orphan from a prior dead daemon. Mark it `interrupted` with `endedAt = max(last segment endedAt, startedAt)`. Then open a fresh active session.
-- **Threat model (single-user local tool):** the Unix socket at `~/Library/Application Support/Steno/steno.sock` is created with `0600` permissions (owner read/write only) — set via `umask` before `bind` or via explicit `chmod` after. The SQLite database at the same directory is created with `0600`. Socket commands are deliberately unauthenticated within the owner's UID — same-user processes are trusted. This is the explicit threat model: the daemon defends against other users on the same machine, not against malicious code already running as the user. Privilege escalation via a compromised same-user process (e.g., `{"cmd":"resume"}` to cancel a privacy pause) is accepted as out-of-scope.
+- **Threat model (single-user local tool):** the Unix socket at `~/Library/Application Support/Pear/pear.sock` is created with `0600` permissions (owner read/write only) — set via `umask` before `bind` or via explicit `chmod` after. The SQLite database at the same directory is created with `0600`. Socket commands are deliberately unauthenticated within the owner's UID — same-user processes are trusted. This is the explicit threat model: the daemon defends against other users on the same machine, not against malicious code already running as the user. Privilege escalation via a compromised same-user process (e.g., `{"cmd":"resume"}` to cancel a privacy pause) is accepted as out-of-scope.
 
 ---
 
@@ -141,7 +141,7 @@ This plan implements all four plus empty-session pruning, a new health surface i
 - **Spacebar boundary atomicity** → timestamp-based routing of in-flight segments; no analyzer rebuild at the boundary.
 - **Dedup cursor strategy** → per-session `last_deduped_segment_seq` column on `sessions`, mirroring `RollingSummaryCoordinator`.
 - **Whether to backfill heal markers / re-dedup historical data** → No (out of scope, brainstorm-confirmed).
-- **Where new commands live in the protocol** → `pause`, `resume`, `demarcate` added to `daemon/Sources/StenoDaemon/Socket/DaemonProtocol.swift` and mirrored in `cmd/steno/internal/daemon/protocol.go`.
+- **Where new commands live in the protocol** → `pause`, `resume`, `demarcate` added to `daemon/Sources/PearDaemon/Socket/DaemonProtocol.swift` and mirrored in `cmd/pear/internal/daemon/protocol.go`.
 
 ### Deferred to Implementation
 
@@ -158,7 +158,7 @@ This plan implements all four plus empty-session pruning, a new health surface i
 This plan modifies existing files predominantly; new files are added in established directories. No new top-level structure.
 
 ```
-daemon/Sources/StenoDaemon/
+daemon/Sources/PearDaemon/
 ├── Engine/
 │   ├── RecordingEngine.swift                   # MODIFY (state machine, restart-with-backoff, heal rule)
 │   └── RecordingEngineDelegate.swift           # MODIFY (new EngineStatus cases, new event types)
@@ -187,9 +187,9 @@ daemon/Sources/StenoDaemon/
 └── Dispatch/
     └── EventBroadcaster.swift                  # MODIFY (broadcast health / recovering / healed events)
 
-daemon/Tests/StenoDaemonTests/                   # MIRROR test files for each unit
+daemon/Tests/PearDaemonTests/                   # MIRROR test files for each unit
 schema/README.md                                 # MODIFY (document new columns)
-cmd/steno/internal/
+cmd/pear/internal/
 ├── daemon/protocol.go                          # MODIFY (mirror new commands and events)
 ├── db/store.go                                 # MODIFY (default WHERE duplicate_of IS NULL on segment queries)
 └── app/
@@ -291,7 +291,7 @@ The cursor is per-session so it survives daemon restart and never re-marks alrea
 **Dependencies:** None
 
 **Files:**
-- Create (throwaway): `daemon/Sources/StenoDaemon/Spike/SleepWakeSpike.swift` — a short-lived spike target, deleted after findings are captured
+- Create (throwaway): `daemon/Sources/PearDaemon/Spike/SleepWakeSpike.swift` — a short-lived spike target, deleted after findings are captured
 - Update: `changes/2026-04-25-spike-sleep-wake-findings.md` — captures empirical timings, error codes, and any surprises
 
 **Approach:**
@@ -324,14 +324,14 @@ The cursor is per-session so it survives daemon restart and never re-marks alrea
 **Dependencies:** None
 
 **Files:**
-- Create: `daemon/Sources/StenoDaemon/Storage/Migrations/20260425_001_dedup_and_heal.swift`
-- Modify: `daemon/Sources/StenoDaemon/Storage/DatabaseConfiguration.swift` (register migration)
-- Modify: `daemon/Sources/StenoDaemon/Storage/Records/SegmentRecord.swift` (new GRDB column mappings)
-- Modify: `daemon/Sources/StenoDaemon/Storage/Records/SessionRecord.swift` (new GRDB column mappings)
-- Modify: `daemon/Sources/StenoDaemon/Models/Session.swift` (`last_deduped_segment_seq`, `pause_expires_at`, `paused_indefinitely`)
+- Create: `daemon/Sources/PearDaemon/Storage/Migrations/20260425_001_dedup_and_heal.swift`
+- Modify: `daemon/Sources/PearDaemon/Storage/DatabaseConfiguration.swift` (register migration)
+- Modify: `daemon/Sources/PearDaemon/Storage/Records/SegmentRecord.swift` (new GRDB column mappings)
+- Modify: `daemon/Sources/PearDaemon/Storage/Records/SessionRecord.swift` (new GRDB column mappings)
+- Modify: `daemon/Sources/PearDaemon/Models/Session.swift` (`last_deduped_segment_seq`, `pause_expires_at`, `paused_indefinitely`)
 - Modify: `schema/README.md` (document new columns)
-- Modify: `cmd/steno/internal/db/models.go` (mirror new fields for the Go reader)
-- Test: `daemon/Tests/StenoDaemonTests/Storage/MigrationTests.swift`
+- Modify: `cmd/pear/internal/db/models.go` (mirror new fields for the Go reader)
+- Test: `daemon/Tests/PearDaemonTests/Storage/MigrationTests.swift`
 
 **Approach:**
 - Add to `segments`: `duplicate_of TEXT NULL` (FK to `segments.id`), `dedup_method TEXT NULL` (`'exact'|'normalized'|'fuzzy'`), `heal_marker TEXT NULL` (e.g. `'after_gap:12s'` for in-place heals), `mic_peak_db REAL NULL` (peak dBFS during the mic segment; used by DedupCoordinator's audio-level heuristic to avoid dropping actively-spoken mic content). `dedup_method` alone covers diagnostic + reversibility — `dedup_score` is omitted as speculative; if a future LLM tier needs a confidence value it can be added then.
@@ -344,7 +344,7 @@ The cursor is per-session so it survives daemon restart and never re-marks alrea
 **Execution note:** Test-first. Write the migration test before the migration. Confirms a fresh DB and an existing-data DB both end up at the new schema correctly.
 
 **Patterns to follow:**
-- Migration naming `YYYYMMDD_NNN_description` per `daemon/Sources/StenoDaemon/Storage/DatabaseConfiguration.swift` lines 61, 110, 116.
+- Migration naming `YYYYMMDD_NNN_description` per `daemon/Sources/PearDaemon/Storage/DatabaseConfiguration.swift` lines 61, 110, 116.
 - `schema/README.md` is the contract — update in lockstep, don't lag.
 
 **Test scenarios:**
@@ -352,7 +352,7 @@ The cursor is per-session so it survives daemon restart and never re-marks alrea
 - *Happy path:* Existing DB with prior-schema sessions and segments runs the migration without error; existing rows get `last_deduped_segment_seq=0`, `paused_indefinitely=0`, NULL on optional columns.
 - *Edge case:* Re-running the migration is a no-op (GRDB's `eraseDatabaseOnSchemaChange=false` path); idempotent.
 - *Edge case:* Dedup index is created and is used by the planned default query (verify via EXPLAIN QUERY PLAN).
-- *Integration:* After migration, the Go-side `db.Store` queries against `cmd/steno/internal/db/models.go` succeed against a daemon-written DB (ties to U9 verification).
+- *Integration:* After migration, the Go-side `db.Store` queries against `cmd/pear/internal/db/models.go` succeed against a daemon-written DB (ties to U9 verification).
 
 **Verification:**
 - New migration file registered, runs in CI.
@@ -370,20 +370,20 @@ The cursor is per-session so it survives daemon restart and never re-marks alrea
 **Dependencies:** None
 
 **Files:**
-- Audit: `daemon/Sources/StenoDaemon/Infrastructure/SignalHandler.swift`
-- Audit: `daemon/Sources/StenoDaemon/Infrastructure/LaunchdPlist.swift`
-- Modify: `daemon/Sources/StenoDaemon/Infrastructure/SignalHandler.swift` if any unexpected-failure path exits with `0`
-- Test: `daemon/Tests/StenoDaemonTests/Infrastructure/SignalHandlerTests.swift`
+- Audit: `daemon/Sources/PearDaemon/Infrastructure/SignalHandler.swift`
+- Audit: `daemon/Sources/PearDaemon/Infrastructure/LaunchdPlist.swift`
+- Modify: `daemon/Sources/PearDaemon/Infrastructure/SignalHandler.swift` if any unexpected-failure path exits with `0`
+- Test: `daemon/Tests/PearDaemonTests/Infrastructure/SignalHandlerTests.swift`
 
 **Approach:**
 - Read `SignalHandler.swift` end-to-end. For each terminating path, classify as expected (user `stop`, `SIGTERM` from launchctl) or unexpected (uncaught Swift error, unrecoverable engine fault). Confirm unexpected paths exit non-zero.
-- **Add a macOS version gate at the `@main` entry point** (`StenoDaemon.swift` or `RunCommand.swift` before any SpeechAnalyzer/SCStream init). On pre-26 systems, refuse to start with a clear stderr message ("Steno requires macOS 26.0 or later — current: <version>") and exit non-zero. Without this, pre-26 systems silently spin in U5's backoff loop forever while the TUI shows `● REC`. Use `if #available(macOS 26.0, *)` and `@available(macOS 26.0, *)` consistently across daemon code paths.
+- **Add a macOS version gate at the `@main` entry point** (`PearDaemon.swift` or `RunCommand.swift` before any SpeechAnalyzer/SCStream init). On pre-26 systems, refuse to start with a clear stderr message ("Pear requires macOS 26.0 or later — current: <version>") and exit non-zero. Without this, pre-26 systems silently spin in U5's backoff loop forever while the TUI shows `● REC`. Use `if #available(macOS 26.0, *)` and `@available(macOS 26.0, *)` consistently across daemon code paths.
 - Decision deferred (per Open Questions): whether to add `ProcessType=Interactive` to the plist. Do not add in this unit; revisit after U6 measurement.
 
 **Execution note:** Test-first for any code change. If the audit reveals nothing to fix, this unit is documentation-only — note that in the changes log entry.
 
 **Patterns to follow:**
-- Existing test patterns under `daemon/Tests/StenoDaemonTests/Infrastructure/`.
+- Existing test patterns under `daemon/Tests/PearDaemonTests/Infrastructure/`.
 
 **Test scenarios:**
 - *Happy path:* `SIGTERM` results in exit code 0 (expected shutdown — launchd will not relaunch).
@@ -406,23 +406,23 @@ The cursor is per-session so it survives daemon restart and never re-marks alrea
 **Dependencies:** U2 (schema)
 
 **Files:**
-- Modify: `daemon/Sources/StenoDaemon/Commands/RunCommand.swift` (call sweep + auto-start)
-- Modify: `daemon/Sources/StenoDaemon/Engine/RecordingEngine.swift` (add `recoverOrphans()` and adjust `start()` for auto-start path)
-- Modify: `daemon/Sources/StenoDaemon/Storage/SQLiteTranscriptRepository.swift` (orphan-sweep query)
-- Test: `daemon/Tests/StenoDaemonTests/Engine/OrphanSweepTests.swift`
-- Test: `daemon/Tests/StenoDaemonTests/Engine/AutoStartTests.swift`
+- Modify: `daemon/Sources/PearDaemon/Commands/RunCommand.swift` (call sweep + auto-start)
+- Modify: `daemon/Sources/PearDaemon/Engine/RecordingEngine.swift` (add `recoverOrphans()` and adjust `start()` for auto-start path)
+- Modify: `daemon/Sources/PearDaemon/Storage/SQLiteTranscriptRepository.swift` (orphan-sweep query)
+- Test: `daemon/Tests/PearDaemonTests/Engine/OrphanSweepTests.swift`
+- Test: `daemon/Tests/PearDaemonTests/Engine/AutoStartTests.swift`
 
 **Approach:**
 - Add `repository.recoverOrphansAndOpenFresh()` method that runs in a single SQLite transaction: `UPDATE sessions SET status='interrupted', endedAt=COALESCE((SELECT MAX(endedAt) FROM segments WHERE sessionId=sessions.id), startedAt) WHERE status='active'`, then `INSERT` the new active session, all atomically. Wrapping in one transaction prevents the race where a concurrent willSleep handler (or any other writer) sees the half-state between sweep and new-session-insert. Also prevents the UPDATE from accidentally matching the just-inserted new row.
 - Add `RecordingEngine.recoverOrphansAndAutoStart()` that calls the repository method, then enters the normal `start()` flow with the returned new session.
 - `RunCommand.swift`'s post-launch sequence calls this immediately after engine init — there is no longer a wait for an explicit `start` command from the TUI. **Sequencing relative to power observer:** install the IOKit power observer BEFORE calling `recoverOrphansAndAutoStart()`, so a willSleep arriving during the sweep is queued (the actor serializes), not lost.
 - **Pause-state restore on start (privacy-critical, ties to U10):** before opening a fresh active session, check the most-recently-modified session's `paused_indefinitely` and `pause_expires_at`. If `paused_indefinitely=1` → enter paused state with no auto-resume. If `pause_expires_at` is in the future → enter paused state with re-armed timer. Else → open fresh active session as normal.
-- The auto-started session uses the user's last-known device + systemAudio settings (persist these in `Models/StenoSettings.swift` when last set; default to `MacBook Pro Microphone` + `systemAudio=true`).
+- The auto-started session uses the user's last-known device + systemAudio settings (persist these in `Models/PearSettings.swift` when last set; default to `MacBook Pro Microphone` + `systemAudio=true`).
 
 **Execution note:** Test-first.
 
 **Patterns to follow:**
-- `Models/StenoSettings.swift` already exists for daemon-side persistent settings — use it for last-known device.
+- `Models/PearSettings.swift` already exists for daemon-side persistent settings — use it for last-known device.
 
 **Test scenarios:**
 - *Happy path:* Daemon starts with no prior sessions → opens a fresh `active` session.
@@ -448,11 +448,11 @@ The cursor is per-session so it survives daemon restart and never re-marks alrea
 **Dependencies:** U2 (heal-marker write); U1 findings confirm the rebuild sequence
 
 **Files:**
-- Modify: `daemon/Sources/StenoDaemon/Engine/RecordingEngine.swift` (add `restartMicPipeline(reason:)`, `restartSystemPipeline(reason:)`, backoff state)
-- Create: `daemon/Sources/StenoDaemon/Engine/BackoffPolicy.swift` (1s/2s/4s/8s capped at 30s; max 5 same-error attempts before surrender)
-- Modify: `daemon/Sources/StenoDaemon/Engine/RecordingEngineDelegate.swift` (new `EngineStatus.recovering` and event types `recovering`, `healed`, `recoveryExhausted`)
-- Test: `daemon/Tests/StenoDaemonTests/Engine/BackoffPolicyTests.swift`
-- Test: `daemon/Tests/StenoDaemonTests/Engine/PipelineRestartTests.swift`
+- Modify: `daemon/Sources/PearDaemon/Engine/RecordingEngine.swift` (add `restartMicPipeline(reason:)`, `restartSystemPipeline(reason:)`, backoff state)
+- Create: `daemon/Sources/PearDaemon/Engine/BackoffPolicy.swift` (1s/2s/4s/8s capped at 30s; max 5 same-error attempts before surrender)
+- Modify: `daemon/Sources/PearDaemon/Engine/RecordingEngineDelegate.swift` (new `EngineStatus.recovering` and event types `recovering`, `healed`, `recoveryExhausted`)
+- Test: `daemon/Tests/PearDaemonTests/Engine/BackoffPolicyTests.swift`
+- Test: `daemon/Tests/PearDaemonTests/Engine/PipelineRestartTests.swift`
 
 **Approach:**
 - `BackoffPolicy` is a value type holding `attempts: Int`, `lastErrorCode: String?`, and `nextDelay()` / `record(error:)` / `reset()` methods. **Reset condition (precise):** `attempts := 0` only after BOTH (a) at least one segment has been finalized post-restart AND (b) at least 30s of stable operation has elapsed since restart. "First sample arrival" alone is insufficient — it can mask infinite cheap-restart loops where samples arrive but transcriptions never finalize before the next failure.
@@ -460,10 +460,10 @@ The cursor is per-session so it survives daemon restart and never re-marks alrea
 - `handleRecognizerError(_:)` now calls `restart…Pipeline(reason: .recognizer)` instead of just emitting.
 - After 5 same-error attempts, surrender: emit `recoveryExhausted` event (non-transient), set engine status to `error`. The TUI surfaces this loudly (U9).
 
-**Execution note:** Test-first with mock factories. The existing `Tests/StenoDaemonTests/Mocks/` directory has the recognizer-factory mocks needed.
+**Execution note:** Test-first with mock factories. The existing `Tests/PearDaemonTests/Mocks/` directory has the recognizer-factory mocks needed.
 
 **Patterns to follow:**
-- `daemon/Tests/StenoDaemonTests/Mocks/MockSpeechRecognizerFactory.swift` (or equivalent) — inject a factory that throws on Nth call to simulate backoff.
+- `daemon/Tests/PearDaemonTests/Mocks/MockSpeechRecognizerFactory.swift` (or equivalent) — inject a factory that throws on Nth call to simulate backoff.
 - Existing `Task { @MainActor in }.value` pattern in `RecordingEngine.start()` (~line 122).
 - Go TUI's reconnect uses 1/2/4/8 capped at 30s — keep the curve symmetric.
 
@@ -492,25 +492,25 @@ The cursor is per-session so it survives daemon restart and never re-marks alrea
 **Dependencies:** U1 (spike findings), U2 (schema), U5 (restart machinery)
 
 **Files:**
-- Create: `daemon/Sources/StenoDaemon/Infrastructure/PowerManagementObserver.swift` (IOKit subscription, callback trampoline)
-- Create: `daemon/Sources/StenoDaemon/Infrastructure/PowerAssertion.swift` (`IOPMAssertionCreateWithName` / `IOPMAssertionRelease` wrapper)
-- Modify: `daemon/Sources/StenoDaemon/Commands/RunCommand.swift` (register the IOKit notification port via `IONotificationPortSetDispatchQueue(port, DispatchQueue.main)` before `dispatchMain()` — NOT `CFRunLoopAddSource`, which is incompatible with `dispatchMain()`)
-- Modify: `daemon/Sources/StenoDaemon/Engine/RecordingEngine.swift` (add `handleSystemWillSleep()`, `handleSystemDidWake()`, `applyHealRule(gap:deviceUID:)`)
-- Test: `daemon/Tests/StenoDaemonTests/Infrastructure/PowerManagementObserverTests.swift`
-- Test: `daemon/Tests/StenoDaemonTests/Engine/HealRuleTests.swift`
-- Test: `daemon/Tests/StenoDaemonTests/Infrastructure/PowerAssertionTests.swift`
+- Create: `daemon/Sources/PearDaemon/Infrastructure/PowerManagementObserver.swift` (IOKit subscription, callback trampoline)
+- Create: `daemon/Sources/PearDaemon/Infrastructure/PowerAssertion.swift` (`IOPMAssertionCreateWithName` / `IOPMAssertionRelease` wrapper)
+- Modify: `daemon/Sources/PearDaemon/Commands/RunCommand.swift` (register the IOKit notification port via `IONotificationPortSetDispatchQueue(port, DispatchQueue.main)` before `dispatchMain()` — NOT `CFRunLoopAddSource`, which is incompatible with `dispatchMain()`)
+- Modify: `daemon/Sources/PearDaemon/Engine/RecordingEngine.swift` (add `handleSystemWillSleep()`, `handleSystemDidWake()`, `applyHealRule(gap:deviceUID:)`)
+- Test: `daemon/Tests/PearDaemonTests/Infrastructure/PowerManagementObserverTests.swift`
+- Test: `daemon/Tests/PearDaemonTests/Engine/HealRuleTests.swift`
+- Test: `daemon/Tests/PearDaemonTests/Infrastructure/PowerAssertionTests.swift`
 
 **Approach:**
 - `PowerManagementObserver` registers `IORegisterForSystemPower` and trampolines messages into actor-safe calls on `RecordingEngine`.
 - On `kIOMessageCanSystemSleep` → call `IOAllowPowerChange`. On `kIOMessageSystemWillSleep` → call `RecordingEngine.handleSystemWillSleep()` synchronously (must complete within ~30s); record `gap_started_at`, drain pipelines, persist in-flight, release power assertion, then `IOAllowPowerChange`. On `kIOMessageSystemHasPoweredOn` → call `handleSystemDidWake()`.
-- `applyHealRule(gap:deviceUID:)`: if `gap < 30s && deviceUID == lastDeviceUID` → reuse current session, write `heal_marker='after_gap:<N>s'` on next segment. Else → close current session as `interrupted`, open a new active session. Threshold is configurable via `Models/StenoSettings.swift`.
+- `applyHealRule(gap:deviceUID:)`: if `gap < 30s && deviceUID == lastDeviceUID` → reuse current session, write `heal_marker='after_gap:<N>s'` on next segment. Else → close current session as `interrupted`, open a new active session. Threshold is configurable via `Models/PearSettings.swift`.
 - `PowerAssertion`: thin wrapper around IOKit assertion APIs. Take on first `recording` entry, release on every transition out of `recording` (to `paused`, `recovering`, `error`, `stopping`). Re-take on transition back into `recording`.
 
 **Execution note:** Test-first for the heal-rule logic (purely functional, easy to test). The IOKit observer needs a thin abstraction layer so the supervisor logic can be tested without actually sleeping the laptop.
 
 **Patterns to follow:**
 - The existing actor-method-from-callback pattern (search `RecordingEngine` for delegate-style entry points).
-- Power assertion naming: `"Steno: capturing audio"` so it's identifiable in `pmset -g assertions`.
+- Power assertion naming: `"Pear: capturing audio"` so it's identifiable in `pmset -g assertions`.
 
 **Test scenarios:**
 - *Happy path:* Heal rule with `gap=12s, deviceUID=same` → `reuse_session`, next segment gets `heal_marker='after_gap:12s'`.
@@ -526,7 +526,7 @@ The cursor is per-session so it survives daemon restart and never re-marks alrea
 
 **Verification:**
 - Manual sleep/wake cycle results in either `heal_in_place` or `heal_rollover` correctly per the rule, with the right session-record and segment-marker outcomes.
-- `pmset -g assertions` shows `Steno: capturing audio` only while actively recording.
+- `pmset -g assertions` shows `Pear: capturing audio` only while actively recording.
 - An always-on day's energy profile is captured (Activity Monitor or `powermetrics`); decisions on `ProcessType=Interactive` deferred per Open Questions.
 
 ---
@@ -540,13 +540,13 @@ The cursor is per-session so it survives daemon restart and never re-marks alrea
 **Dependencies:** U1 (spike), U2 (schema), U5 (restart machinery), U6 (heal rule)
 
 **Files:**
-- Create: `daemon/Sources/StenoDaemon/Audio/MicrophoneAudioSource.swift` (extracted from `RecordingEngine` so the rebuild path has a clean owner; conforms to `AudioSource` protocol like `SystemAudioSource` does)
-- Create: `daemon/Sources/StenoDaemon/Infrastructure/AudioDeviceObserver.swift` (`AVAudioEngine.configurationChangeNotification` + Core Audio HAL device-UID lookup)
-- Modify: `daemon/Sources/StenoDaemon/Engine/RecordingEngine.swift` (consume device-change events; route through heal rule)
-- Modify: `daemon/Sources/StenoDaemon/Engine/DefaultAudioSourceFactory.swift` (build `MicrophoneAudioSource`)
-- Modify: `daemon/Sources/StenoDaemon/Commands/RunCommand.swift` (wire the observer)
-- Test: `daemon/Tests/StenoDaemonTests/Audio/MicrophoneAudioSourceTests.swift`
-- Test: `daemon/Tests/StenoDaemonTests/Infrastructure/AudioDeviceObserverTests.swift`
+- Create: `daemon/Sources/PearDaemon/Audio/MicrophoneAudioSource.swift` (extracted from `RecordingEngine` so the rebuild path has a clean owner; conforms to `AudioSource` protocol like `SystemAudioSource` does)
+- Create: `daemon/Sources/PearDaemon/Infrastructure/AudioDeviceObserver.swift` (`AVAudioEngine.configurationChangeNotification` + Core Audio HAL device-UID lookup)
+- Modify: `daemon/Sources/PearDaemon/Engine/RecordingEngine.swift` (consume device-change events; route through heal rule)
+- Modify: `daemon/Sources/PearDaemon/Engine/DefaultAudioSourceFactory.swift` (build `MicrophoneAudioSource`)
+- Modify: `daemon/Sources/PearDaemon/Commands/RunCommand.swift` (wire the observer)
+- Test: `daemon/Tests/PearDaemonTests/Audio/MicrophoneAudioSourceTests.swift`
+- Test: `daemon/Tests/PearDaemonTests/Infrastructure/AudioDeviceObserverTests.swift`
 
 **Approach:**
 - `MicrophoneAudioSource` owns its own `AVAudioEngine` instance (rebuilt on every config-change). Exposes `start()` / `stop()` / `currentDeviceUID()` / `currentFormat()`.
@@ -557,7 +557,7 @@ The cursor is per-session so it survives daemon restart and never re-marks alrea
 **Execution note:** Test-first. Mock the `AVAudioEngine.configurationChangeNotification` post via `NotificationCenter.default.post(...)` in tests.
 
 **Patterns to follow:**
-- `daemon/Sources/StenoDaemon/Audio/SystemAudioSource.swift` is the protocol-conforming-source pattern to mirror.
+- `daemon/Sources/PearDaemon/Audio/SystemAudioSource.swift` is the protocol-conforming-source pattern to mirror.
 
 **Test scenarios:**
 - *Happy path:* Notification fires once → debounced 250ms → restart triggered with new device UID.
@@ -582,8 +582,8 @@ The cursor is per-session so it survives daemon restart and never re-marks alrea
 **Dependencies:** U1 (spike), U2 (schema), U5 (backoff machinery)
 
 **Files:**
-- Modify: `daemon/Sources/StenoDaemon/Audio/SystemAudioSource.swift` (implement `SCStreamDelegate.stream(_:didStopWithError:)` with error-code dispatch; rebuild path; strongly-retained stream output)
-- Test: `daemon/Tests/StenoDaemonTests/Audio/SystemAudioSourceTests.swift`
+- Modify: `daemon/Sources/PearDaemon/Audio/SystemAudioSource.swift` (implement `SCStreamDelegate.stream(_:didStopWithError:)` with error-code dispatch; rebuild path; strongly-retained stream output)
+- Test: `daemon/Tests/PearDaemonTests/Audio/SystemAudioSourceTests.swift`
 
 **Approach:**
 - Implement `SCStreamDelegate.stream(_:didStopWithError:)` (currently absent or thin). Dispatch on `SCStreamError.Code`:
@@ -613,7 +613,7 @@ The cursor is per-session so it survives daemon restart and never re-marks alrea
 - *Integration:* During SCStream backoff, the user toggling pause/resume cancels the backoff cleanly.
 
 **Verification:**
-- Triggering a known-contended state (e.g., starting Loom while Steno is recording) produces a recovery cycle that succeeds within ~5s and resumes system-audio capture.
+- Triggering a known-contended state (e.g., starting Loom while Pear is recording) produces a recovery cycle that succeeds within ~5s and resumes system-audio capture.
 - macOS orange recording indicator may flicker during recovery; documented in `changes/2026-04-25-always-on-recording.md`.
 
 ---
@@ -627,15 +627,15 @@ The cursor is per-session so it survives daemon restart and never re-marks alrea
 **Dependencies:** U10 (pause command + demarcate command exist on the daemon side)
 
 **Files:**
-- Modify: `cmd/steno/internal/app/model.go` (key handler at lines 549–561; status bar at lines 742–767; error bar at 1060–1062)
-- Modify: `cmd/steno/internal/app/messages.go` (new tea.Msg types: `HealthMsg`, `RecoveringMsg`, `HealedMsg`, `PauseStateMsg`, `RecoveryExhaustedMsg`)
-- Modify: `cmd/steno/internal/app/keymap.go` (rebind space to `demarcate`, add `p` and `shift-p`)
-- Modify: `cmd/steno/internal/daemon/protocol.go` (mirror new commands and events from `daemon/Sources/StenoDaemon/Socket/DaemonProtocol.swift`)
-- Modify: `cmd/steno/internal/daemon/client.go` (subscribe to new event types)
-- Modify: `cmd/steno/internal/db/store.go` (default segment query adds `WHERE duplicate_of IS NULL` unless caller opts in to raw view)
-- Modify: `cmd/steno/internal/ui/styles.go` (new styles for paused / recovering / failed states)
-- Test: `cmd/steno/internal/app/model_test.go` (add cases for new key behavior and message handling)
-- Test: `cmd/steno/internal/db/store_test.go` (verify dedup-aware default query)
+- Modify: `cmd/pear/internal/app/model.go` (key handler at lines 549–561; status bar at lines 742–767; error bar at 1060–1062)
+- Modify: `cmd/pear/internal/app/messages.go` (new tea.Msg types: `HealthMsg`, `RecoveringMsg`, `HealedMsg`, `PauseStateMsg`, `RecoveryExhaustedMsg`)
+- Modify: `cmd/pear/internal/app/keymap.go` (rebind space to `demarcate`, add `p` and `shift-p`)
+- Modify: `cmd/pear/internal/daemon/protocol.go` (mirror new commands and events from `daemon/Sources/PearDaemon/Socket/DaemonProtocol.swift`)
+- Modify: `cmd/pear/internal/daemon/client.go` (subscribe to new event types)
+- Modify: `cmd/pear/internal/db/store.go` (default segment query adds `WHERE duplicate_of IS NULL` unless caller opts in to raw view)
+- Modify: `cmd/pear/internal/ui/styles.go` (new styles for paused / recovering / failed states)
+- Test: `cmd/pear/internal/app/model_test.go` (add cases for new key behavior and message handling)
+- Test: `cmd/pear/internal/db/store_test.go` (verify dedup-aware default query)
 
 **Approach:**
 - Spacebar key handler: send `demarcate` command (no longer toggles `recording` boolean). The `recording` boolean is replaced by an `engineStatus` enum mirroring the daemon's `EngineStatus`.
@@ -644,14 +644,14 @@ The cursor is per-session so it survives daemon restart and never re-marks alrea
 - Either pause keypress while paused: send `resume` command.
 - Status bar renders one of: `● REC`, `⏸ PAUSED — resumes in HH:MM`, `⏸ PAUSED — manual resume only`, `⚠ RECOVERING — gap Ns`, `✗ FAILED — see error`, plus a `last segment Ns ago` annotation that turns yellow above 60s while not paused (matches R12).
 - Heal markers in the segment list render inline as `⚠ healed after 12s gap` between the boundary segments.
-- **First-launch hint (specified):** triggered when the marker file `~/Library/Application Support/Steno/.first_launch_seen` does NOT exist. Renders as a banner above the segment timeline (NOT in the status bar — preserves the always-visible state surface). Content (explicit consent disclosure): `Steno is now always-on. Recording started. Press space to mark a session boundary, p to pause for 30 min, shift-p to pause indefinitely. Press any key to dismiss.` Dismisses on any key; on dismiss, write the marker file. Persistent across sessions but never re-shown after first dismissal. The hint is the privacy-relevant disclosure that makes the always-on default transparent — TCC's mic/screen-recording grants are capability grants, not acknowledgment of the recording model.
+- **First-launch hint (specified):** triggered when the marker file `~/Library/Application Support/Pear/.first_launch_seen` does NOT exist. Renders as a banner above the segment timeline (NOT in the status bar — preserves the always-visible state surface). Content (explicit consent disclosure): `Pear is now always-on. Recording started. Press space to mark a session boundary, p to pause for 30 min, shift-p to pause indefinitely. Press any key to dismiss.` Dismisses on any key; on dismiss, write the marker file. Persistent across sessions but never re-shown after first dismissal. The hint is the privacy-relevant disclosure that makes the always-on default transparent — TCC's mic/screen-recording grants are capability grants, not acknowledgment of the recording model.
 - The default segment view filters duplicates; a new keybind (e.g. `d`) toggles raw view that shows duplicates explicitly tagged.
 
-**Execution note:** Test-first for message handling and the status-bar render function. Manual UI verification per CLAUDE.md "For UI or frontend changes, start the dev server and use the feature in a browser before reporting the task as complete" — adapted to TUI: actually run `make run-steno` against `make run-daemon` and exercise spacebar, pause, and a forced device disconnect.
+**Execution note:** Test-first for message handling and the status-bar render function. Manual UI verification per CLAUDE.md "For UI or frontend changes, start the dev server and use the feature in a browser before reporting the task as complete" — adapted to TUI: actually run `make run-pear` against `make run-daemon` and exercise spacebar, pause, and a forced device disconnect.
 
 **Patterns to follow:**
-- Existing tea.Msg + Update pattern in `cmd/steno/internal/app/model.go`.
-- Existing daemon-event subscription path in `cmd/steno/internal/daemon/client.go`.
+- Existing tea.Msg + Update pattern in `cmd/pear/internal/app/model.go`.
+- Existing daemon-event subscription path in `cmd/pear/internal/daemon/client.go`.
 
 **Test scenarios:**
 - *Happy path:* Spacebar fires `demarcate` command; the previous session's last segment retains its session ID; the next finalized segment carries the new session ID.
@@ -681,15 +681,15 @@ The cursor is per-session so it survives daemon restart and never re-marks alrea
 **Dependencies:** U2 (schema), U4 (auto-start), U5 (restart machinery for pipeline rebuild)
 
 **Files:**
-- Create: `daemon/Sources/StenoDaemon/Infrastructure/PauseTimer.swift` (wall-clock timer that fires at an absolute time; survives sleep via timer reset on wake)
-- Modify: `daemon/Sources/StenoDaemon/Socket/DaemonProtocol.swift` (add `pause`, `resume`, `demarcate` commands; payloads include `auto_resume_secs` or `indefinite` flag)
-- Modify: `daemon/Sources/StenoDaemon/Dispatch/CommandDispatcher.swift` (route new commands)
-- Modify: `daemon/Sources/StenoDaemon/Engine/RecordingEngine.swift` (`pause(autoResume:)`, `resume()`, `demarcate()` actor methods; wire `PauseTimer`; check `pause_expires_at` on wake)
-- Modify: `daemon/Sources/StenoDaemon/Engine/RecordingEngineDelegate.swift` (`EngineStatus.paused`, new `pauseStateChanged` event)
-- Modify: `daemon/Sources/StenoDaemon/Storage/SQLiteTranscriptRepository.swift` (write `pause_expires_at` to current session row on pause; clear on resume)
-- Test: `daemon/Tests/StenoDaemonTests/Engine/PauseTests.swift`
-- Test: `daemon/Tests/StenoDaemonTests/Engine/DemarcateTests.swift`
-- Test: `daemon/Tests/StenoDaemonTests/Infrastructure/PauseTimerTests.swift`
+- Create: `daemon/Sources/PearDaemon/Infrastructure/PauseTimer.swift` (wall-clock timer that fires at an absolute time; survives sleep via timer reset on wake)
+- Modify: `daemon/Sources/PearDaemon/Socket/DaemonProtocol.swift` (add `pause`, `resume`, `demarcate` commands; payloads include `auto_resume_secs` or `indefinite` flag)
+- Modify: `daemon/Sources/PearDaemon/Dispatch/CommandDispatcher.swift` (route new commands)
+- Modify: `daemon/Sources/PearDaemon/Engine/RecordingEngine.swift` (`pause(autoResume:)`, `resume()`, `demarcate()` actor methods; wire `PauseTimer`; check `pause_expires_at` on wake)
+- Modify: `daemon/Sources/PearDaemon/Engine/RecordingEngineDelegate.swift` (`EngineStatus.paused`, new `pauseStateChanged` event)
+- Modify: `daemon/Sources/PearDaemon/Storage/SQLiteTranscriptRepository.swift` (write `pause_expires_at` to current session row on pause; clear on resume)
+- Test: `daemon/Tests/PearDaemonTests/Engine/PauseTests.swift`
+- Test: `daemon/Tests/PearDaemonTests/Engine/DemarcateTests.swift`
+- Test: `daemon/Tests/PearDaemonTests/Infrastructure/PauseTimerTests.swift`
 
 **Approach:**
 - `pause(autoResume:)`: close current session (cleanly, just like a stop), tear down pipelines, release power assertion, set status `paused`, persist `pause_expires_at = now + autoResume` (or NULL for indefinite), arm `PauseTimer` to fire at `pause_expires_at`.
@@ -702,7 +702,7 @@ The cursor is per-session so it survives daemon restart and never re-marks alrea
 **Execution note:** Test-first. The timer can be tested by injecting a clock abstraction.
 
 **Patterns to follow:**
-- Existing `daemon/Sources/StenoDaemon/Socket/DaemonProtocol.swift` command structure.
+- Existing `daemon/Sources/PearDaemon/Socket/DaemonProtocol.swift` command structure.
 - Existing actor-method-from-command pattern in `RecordingEngine`.
 
 **Test scenarios:**
@@ -736,11 +736,11 @@ The cursor is per-session so it survives daemon restart and never re-marks alrea
 **Dependencies:** U2 (schema with `duplicate_of`, `dedup_method`, `dedup_score`, `last_deduped_segment_seq`)
 
 **Files:**
-- Create: `daemon/Sources/StenoDaemon/Services/DedupCoordinator.swift` (the background worker; includes the private `similarityScore(_:_:)` function — exact → normalized → edit-distance pipeline, no separate type)
-- Modify: `daemon/Sources/StenoDaemon/Storage/SQLiteTranscriptRepository.swift` (queries: `segmentsAfterCursor`, `overlappingSysSegments`, `markDuplicate`, `bumpDedupCursor`)
-- Modify: `daemon/Sources/StenoDaemon/Engine/RecordingEngine.swift` (trigger debounced dedup pass after each segment write; ~5s debounce)
-- Modify: `daemon/Sources/StenoDaemon/Models/StenoSettings.swift` (add `dedup_overlap_secs`, `dedup_score_threshold`)
-- Test: `daemon/Tests/StenoDaemonTests/Services/DedupCoordinatorTests.swift` (covers both the coordinator behavior and the similarity-score function — no separate scorer test file)
+- Create: `daemon/Sources/PearDaemon/Services/DedupCoordinator.swift` (the background worker; includes the private `similarityScore(_:_:)` function — exact → normalized → edit-distance pipeline, no separate type)
+- Modify: `daemon/Sources/PearDaemon/Storage/SQLiteTranscriptRepository.swift` (queries: `segmentsAfterCursor`, `overlappingSysSegments`, `markDuplicate`, `bumpDedupCursor`)
+- Modify: `daemon/Sources/PearDaemon/Engine/RecordingEngine.swift` (trigger debounced dedup pass after each segment write; ~5s debounce)
+- Modify: `daemon/Sources/PearDaemon/Models/PearSettings.swift` (add `dedup_overlap_secs`, `dedup_score_threshold`)
+- Test: `daemon/Tests/PearDaemonTests/Services/DedupCoordinatorTests.swift` (covers both the coordinator behavior and the similarity-score function — no separate scorer test file)
 
 **Approach:**
 - `private func similarityScore(_ a: String, _ b: String) -> (score: Double, method: DedupMethod)` inside `DedupCoordinator`: try exact match → normalized match (lowercase, strip punctuation, collapse whitespace) → edit-distance ratio (1.0 - levenshtein/maxLen). Returns the highest-tier method that matched and its score. No separate type — pure function on the coordinator.
@@ -754,7 +754,7 @@ The cursor is per-session so it survives daemon restart and never re-marks alrea
 **Execution note:** Test-first. The similarity-score function is pure and trivially testable directly; `DedupCoordinator` uses an injected repository protocol so it's mockable.
 
 **Patterns to follow:**
-- `daemon/Sources/StenoDaemon/Services/RollingSummaryCoordinator.swift` (load → filter uncovered → process → persist with cursor advance).
+- `daemon/Sources/PearDaemon/Services/RollingSummaryCoordinator.swift` (load → filter uncovered → process → persist with cursor advance).
 - Existing protocol-with-implementation pattern (`SummarizationService`).
 
 **Test scenarios:**
@@ -785,10 +785,10 @@ The cursor is per-session so it survives daemon restart and never re-marks alrea
 **Dependencies:** U2 (schema), U11 (so "non-duplicate text length" is meaningful)
 
 **Files:**
-- Modify: `daemon/Sources/StenoDaemon/Storage/SQLiteTranscriptRepository.swift` (add `maybeDeleteIfEmpty(sessionId:) -> Bool` method + `deleteSessionCascade(id:)` with FK-aware cascade or explicit child-delete; the empty-prune logic lives on the repository, not in a separate Services class)
-- Modify: `daemon/Sources/StenoDaemon/Engine/RecordingEngine.swift` (call `repository.maybeDeleteIfEmpty(sessionId:)` in every session-close path; sequencing: dedup pass should complete before pruner runs against that session)
-- Modify: `daemon/Sources/StenoDaemon/Models/StenoSettings.swift` (`empty_session_min_chars`, `empty_session_min_duration_secs`)
-- Test: extend `daemon/Tests/StenoDaemonTests/Storage/SQLiteTranscriptRepositoryTests.swift` (or create if absent) with the empty-session-prune scenarios
+- Modify: `daemon/Sources/PearDaemon/Storage/SQLiteTranscriptRepository.swift` (add `maybeDeleteIfEmpty(sessionId:) -> Bool` method + `deleteSessionCascade(id:)` with FK-aware cascade or explicit child-delete; the empty-prune logic lives on the repository, not in a separate Services class)
+- Modify: `daemon/Sources/PearDaemon/Engine/RecordingEngine.swift` (call `repository.maybeDeleteIfEmpty(sessionId:)` in every session-close path; sequencing: dedup pass should complete before pruner runs against that session)
+- Modify: `daemon/Sources/PearDaemon/Models/PearSettings.swift` (`empty_session_min_chars`, `empty_session_min_duration_secs`)
+- Test: extend `daemon/Tests/PearDaemonTests/Storage/SQLiteTranscriptRepositoryTests.swift` (or create if absent) with the empty-session-prune scenarios
 
 **Approach:**
 - `SQLiteTranscriptRepository.maybeDeleteIfEmpty(sessionId:) -> Bool`: query session + segment count + sum of non-duplicate segment text length + duration. Return true and cascade-delete if any of: 0 segments / non-dup text < 20 chars / duration < 3s. The method lives on the repository (no separate `SessionPruner` class) — it's a single conditional query-then-delete.
@@ -797,7 +797,7 @@ The cursor is per-session so it survives daemon restart and never re-marks alrea
   1. **Gate topic extraction by minimum segment count** — `RollingSummaryCoordinator` should not invoke the LLM for a session whose segment count is below the prune threshold (avoids wasted LLM calls on sessions about to be deleted).
   2. **Make topic-write defensive** — when `RollingSummaryCoordinator` writes a topic, the write must tolerate a missing session (FK violation OR session-deleted-between-read-and-write) as a no-op, not an error. Wrap the topic-insert path with a `INSERT OR IGNORE` on the session reference, OR pre-check session existence in the same transaction as the topic insert. Test scenario covers this.
 - Cascade delete: prefer SQLite FK cascade if existing schema supports it; otherwise explicit `DELETE FROM segments WHERE sessionId=?` then `DELETE FROM sessions WHERE id=?` in a transaction.
-- **Disk-growth retention guard (added per review):** at daemon start, run `DELETE FROM sessions WHERE endedAt IS NOT NULL AND endedAt < (now - retention_days * 86400)` (cascade-deletes segments + topics). Default `retention_days = 90`, configurable via `Models/StenoSettings.swift`. This is a minimal hedge against unbounded growth; a more sophisticated retention policy is still a deferred follow-up, but a hard 90-day cap prevents the worst-case "year of always-on data" scenario without a future plan landing.
+- **Disk-growth retention guard (added per review):** at daemon start, run `DELETE FROM sessions WHERE endedAt IS NOT NULL AND endedAt < (now - retention_days * 86400)` (cascade-deletes segments + topics). Default `retention_days = 90`, configurable via `Models/PearSettings.swift`. This is a minimal hedge against unbounded growth; a more sophisticated retention policy is still a deferred follow-up, but a hard 90-day cap prevents the worst-case "year of always-on data" scenario without a future plan landing.
 
 **Execution note:** Test-first.
 
@@ -828,9 +828,9 @@ The cursor is per-session so it survives daemon restart and never re-marks alrea
 - **Interaction graph:** New IOKit power callbacks fire on the main RunLoop; AVAudioEngine notifications fire on `NotificationCenter.default`; SCStream delegate callbacks fire on `SCStream`'s internal queue. All three trampoline into actor methods on `RecordingEngine`. The actor's serialization is what makes the heal rule, backoff state, and session lifecycle race-safe. Topic extraction (`RollingSummaryCoordinator`) is unaffected in shape but now runs against sessions that may have been pruned — it must tolerate a missing session ID.
 - **Error propagation:** Recoverable errors flow to U5's backoff state machine; unrecoverable errors (5 same-error attempts, permission denied) emit a non-transient `recoveryExhausted` event that the TUI surfaces loudly. The 5-second auto-clear behavior on the error bar is removed for non-transient errors.
 - **State lifecycle risks:** `pause_expires_at` persistence is the load-bearing piece for surviving daemon restart during a pause. If U10's persistence logic has a bug, the daemon could resume into recording when the user expected continued pause — a privacy issue. Test scenarios in U10 cover this explicitly.
-- **API surface parity:** New commands (`pause`, `resume`, `demarcate`) and events (`recovering`, `healed`, `recoveryExhausted`, `pauseStateChanged`, `health`) added to `daemon/Sources/StenoDaemon/Socket/DaemonProtocol.swift` MUST be mirrored in `cmd/steno/internal/daemon/protocol.go`. The MCP server (in `cmd/steno/internal/mcp/`) should also surface these — out of strict scope for v1, but worth a one-line note that MCP tool consumers will see the new fields if they query directly.
+- **API surface parity:** New commands (`pause`, `resume`, `demarcate`) and events (`recovering`, `healed`, `recoveryExhausted`, `pauseStateChanged`, `health`) added to `daemon/Sources/PearDaemon/Socket/DaemonProtocol.swift` MUST be mirrored in `cmd/pear/internal/daemon/protocol.go`. The MCP server (in `cmd/pear/internal/mcp/`) should also surface these — out of strict scope for v1, but worth a one-line note that MCP tool consumers will see the new fields if they query directly.
 - **Integration coverage:** Several units cross the daemon/TUI boundary (U9 ↔ U10) and the storage/service boundary (U11, U12). Each unit's "Integration" test scenarios cover the cross-layer cases that mocks alone won't prove.
-- **Unchanged invariants:** The schema is additive — existing segments and sessions remain queryable with their original semantics. The Go TUI's daemon-reconnect path (existing exponential backoff in `cmd/steno/internal/app/model.go` lines 220–229) is unchanged. The `microphone` / `systemAudio` source attribution is unchanged — only new metadata is added on top.
+- **Unchanged invariants:** The schema is additive — existing segments and sessions remain queryable with their original semantics. The Go TUI's daemon-reconnect path (existing exponential backoff in `cmd/pear/internal/app/model.go` lines 220–229) is unchanged. The `microphone` / `systemAudio` source attribution is unchanged — only new metadata is added on top.
 
 ---
 
@@ -886,7 +886,7 @@ U9's "Files" entry that referenced raw-view rendering remains for the standard f
 
 To avoid the cross-binary race where the old daemon writes a segment while the new daemon migrates the schema:
 
-- `make install` MUST stop the running daemon before swapping the binary. Document in the Makefile target and in `README.md`'s install section: `launchctl bootout gui/$UID/com.steno.daemon` before file replace, `launchctl bootstrap` after. The new daemon (with the new schema) launches fresh.
+- `make install` MUST stop the running daemon before swapping the binary. Document in the Makefile target and in `README.md`'s install section: `launchctl bootout gui/$UID/com.pear.daemon` before file replace, `launchctl bootstrap` after. The new daemon (with the new schema) launches fresh.
 - The U2 migration is idempotent (re-running is a no-op via GRDB's registered-migration pattern) so a partial-upgrade restart still converges.
 
 ### U1 spike — predefined fallback paths
@@ -930,6 +930,6 @@ The earlier framing said the dedup cursor "mirrors `RollingSummaryCoordinator`'s
 ## Sources & References
 
 - **Origin document:** `docs/brainstorms/2026-04-25-always-on-recording-brainstorm.md`
-- **Repo convention reference:** `changes/2026-02-07-multi-source-audio-capture.md` (SCStream-vs-CoreAudioTaps decision), `changes/2026-02-08-1400-steno-daemon.md` (SpeechAnalyzer/MainActor invariant), `changes/2026-02-08-0500-persistent-stable-topics.md` (cursor + advisory-metadata pattern), `docs/plans/2026-02-07-feat-multi-source-audio-capture-plan.md` (spike-first precedent)
+- **Repo convention reference:** `changes/2026-02-07-multi-source-audio-capture.md` (SCStream-vs-CoreAudioTaps decision), `changes/2026-02-08-1400-pear-daemon.md` (SpeechAnalyzer/MainActor invariant), `changes/2026-02-08-0500-persistent-stable-topics.md` (cursor + advisory-metadata pattern), `docs/plans/2026-02-07-feat-multi-source-audio-capture-plan.md` (spike-first precedent)
 - **Apple references:** `developer.apple.com/documentation/iokit/kiopmassertiontypepreventuseridlesystemsleep`, `developer.apple.com/documentation/avfaudio/avaudioengineconfigurationchangenotification`, `developer.apple.com/documentation/screencapturekit/scstreamerror/code`, `developer.apple.com/documentation/speech/speechanalyzer`
 - **Community references:** `developer.apple.com/forums/thread/770517` (system power notifications), `audiodog.co.uk/blog/2021/07/11/correct-way-to-recover-from-core-audio-interruptions/`, `github.com/ronaldoussoren/pyobjc/issues/647` (SCStream weak-reference gotcha)

@@ -4,8 +4,8 @@
 
 PR #11 extracted the daemon, PR #12 introduced the Go TUI as a thin
 client, PR #24 added the MCP server, and PR #26 unified the two Go
-binaries into a single `steno` with a `--mcp` flag. Across that
-sequence, the original monolithic Swift TUI under `Sources/Steno/`
+binaries into a single `pear` with a `--mcp` flag. Across that
+sequence, the original monolithic Swift TUI under `Sources/Pear/`
 plus its vendored `LocalPackages/SwiftTUI/` dependency had been kept
 around — partly to keep CI green during the refactor, partly as a
 safety net in case the new architecture turned out to need a fall-back.
@@ -28,11 +28,11 @@ when reading the codebase fresh.
 
 | Path                              | What it was                                  |
 |-----------------------------------|----------------------------------------------|
-| `Sources/Steno/`                  | Original monolithic Swift TUI (35 files)     |
-| `Tests/StenoTests/`               | Tests for the legacy TUI (20 files)          |
+| `Sources/Pear/`                  | Original monolithic Swift TUI (35 files)     |
+| `Tests/PearTests/`               | Tests for the legacy TUI (20 files)          |
 | `LocalPackages/SwiftTUI/`         | Vendored SwiftTUI dependency (~1500 files)   |
 | `Package.swift` (root)            | Swift package manifest for the legacy build  |
-| `Resources/Steno.entitlements`    | Entitlements for the legacy binary           |
+| `Resources/Pear.entitlements`    | Entitlements for the legacy binary           |
 
 The daemon has its own `daemon/Package.swift`, `daemon/Resources/`,
 and entitlements — none of those are touched.
@@ -40,7 +40,7 @@ and entitlements — none of those are touched.
 ### Makefile cleanup
 
 - Removed the `test-legacy` target (and its `swift package clean` call).
-- `make test` now runs only `test-daemon` (Swift) + `test-steno` (Go),
+- `make test` now runs only `test-daemon` (Swift) + `test-pear` (Go),
   which matches the actual two-binary architecture.
 
 ### CI workflow
@@ -50,7 +50,7 @@ at the repo root, which depended on the now-deleted root `Package.swift`.
 Updated to:
 
 - Run `make build` and `make test` instead of `swift` commands directly.
-- Add a Go setup step (`actions/setup-go`) so the steno tests can compile.
+- Add a Go setup step (`actions/setup-go`) so the pear tests can compile.
 
 This makes CI use the same entry points developers use locally, which
 is how it should have been from the start of the two-binary world.
@@ -59,11 +59,11 @@ is how it should have been from the start of the two-binary world.
 
 `CLAUDE.md`, `README.md`, and `schema/README.md` had lingering
 references to the legacy monolith, the `test-legacy` target, and
-`Sources/Steno/...` paths. All trimmed.
+`Sources/Pear/...` paths. All trimmed.
 
 ### `.gitignore`
 
-`tui/steno-tui` (binary output from the old separate TUI build) is
+`tui/pear-tui` (binary output from the old separate TUI build) is
 replaced with `dist/` — the directory where the unified `make build`
 puts its artifacts.
 
@@ -85,19 +85,19 @@ puts its artifacts.
 
 ## Testing
 
-[steno-tests-passed: 251 tests in 30s] (171 daemon + 80 steno)
+[pear-tests-passed: 251 tests in 30s] (171 daemon + 80 pear)
 
 - `make test` passes with the `test-legacy` target removed.
-- `make build` produces both `steno-daemon` and `steno` binaries.
+- `make build` produces both `pear-daemon` and `pear` binaries.
 - CI workflow now runs the make-based pipeline against the new repo
   layout.
 
 ## What's Next
 
 - The repo is now at its target structure: `daemon/` (Swift) and
-  `cmd/steno/` (Go), nothing else. Future work can stop carrying
+  `cmd/pear/` (Go), nothing else. Future work can stop carrying
   caveats about the legacy monolith.
-- With `Sources/Steno/` gone, the project root `Package.swift`-shaped
+- With `Sources/Pear/` gone, the project root `Package.swift`-shaped
   hole means tools that assumed a top-level Swift package
   (e.g. some IDE integrations) need to point at `daemon/Package.swift`
   explicitly. Worth a follow-up note in the README if it bites

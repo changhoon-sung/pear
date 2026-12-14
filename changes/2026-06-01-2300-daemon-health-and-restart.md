@@ -2,14 +2,14 @@
 
 ## Why
 
-The app is a thin client of `steno-daemon`. When the daemon gets stuck, loses
+The app is a thin client of `pear-daemon`. When the daemon gets stuck, loses
 microphone/screen permission, or lands in an error state, the user had no in-app
 way to see why or to recover — they had to drop to a terminal and `pkill` it.
 This adds health monitoring and a one-click restart.
 
 There's a second benefit tied to macOS permissions: TCC attributes mic/screen
 access to the *responsible* (launching) process. A daemon previously launched by
-Terminal carries Terminal's grant; when Steno launches it, that grant doesn't
+Terminal carries Terminal's grant; when Pear launches it, that grant doesn't
 apply. Restarting the daemon *from the app* makes the app the responsible
 process, which is often what unsticks a permission-denied recorder.
 
@@ -17,9 +17,9 @@ Closes #75.
 
 ## How
 
-- **`DaemonController`** (StenoCore) inspects and controls the daemon process:
+- **`DaemonController`** (PearCore) inspects and controls the daemon process:
   reads the PID file, checks liveness (`kill(pid, 0)`), and confirms the PID is
-  actually `steno-daemon` via `proc_pidpath` before signaling. `stop()` is a
+  actually `pear-daemon` via `proc_pidpath` before signaling. `stop()` is a
   graceful SIGTERM escalating to SIGKILL; `restart()` stops then relaunches via
   the existing `DaemonLauncher` and waits for the socket.
 - **`AppModel`** gains a derived `daemonHealth`
@@ -35,7 +35,7 @@ Closes #75.
 ## Key Decisions
 
 - **PID-reuse safety.** The controller never signals a PID it can't confirm is
-  `steno-daemon` (verified by executable path), mirroring the Go manager's
+  `pear-daemon` (verified by executable path), mirroring the Go manager's
   conservative ghost-recovery — better to leave a stale PID file than to kill an
   unrelated process that reused the number.
 - **Single spawn owner.** Restart cancels the reconnect loop, stops the process,

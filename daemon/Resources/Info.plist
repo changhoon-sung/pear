@@ -3,18 +3,22 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleIdentifier</key>
-    <string>com.steno.daemon</string>
+    <string>com.pear.daemon</string>
     <key>CFBundleName</key>
-    <string>StenoDaemon</string>
+    <string>PearDaemon</string>
     <key>CFBundleVersion</key>
     <string>0.1.0</string>
     <key>CFBundleShortVersionString</key>
     <string>0.1.0</string>
+    <key>NSLocationUsageDescription</key>
+    <string>Pear checks your location once when a session starts to save a place name with the transcript.</string>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>Pear checks your location once when a session starts to save a place name with the transcript.</string>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Steno needs microphone access to transcribe speech in real-time.</string>
+    <string>Pear needs microphone access to transcribe speech in real-time.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
-    <string>Steno uses on-device speech recognition to convert speech to text.</string>
+    <string>Pear uses on-device speech recognition to convert speech to text.</string>
     <key>NSAudioCaptureUsageDescription</key>
-    <string>Steno captures system audio to transcribe other participants during calls.</string>
+    <string>Pear captures system audio to transcribe other participants during calls.</string>
 </dict>
 </plist>

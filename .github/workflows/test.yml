@@ -30,12 +30,12 @@ jobs:
             COMMIT_MSG=$(git log -1 --format=%B HEAD)
           fi
 
-          if [[ "$COMMIT_MSG" == *"[steno-tests-passed:"* ]]; then
+          if [[ "$COMMIT_MSG" == *"[pear-tests-passed:"* ]]; then
             echo "has_attestation=true" >> $GITHUB_OUTPUT
-            echo "✅ Found [steno-tests-passed] attestation in commit message"
+            echo "✅ Found [pear-tests-passed] attestation in commit message"
           else
             echo "has_attestation=false" >> $GITHUB_OUTPUT
-            echo "⚠️ No [steno-tests-passed] attestation found"
+            echo "⚠️ No [pear-tests-passed] attestation found"
           fi
 
   test:
@@ -79,7 +79,7 @@ jobs:
 
       - name: Setup Go
         if: steps.check-swift.outputs.version_ok == 'true'
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version: '1.24'
 
@@ -136,7 +136,7 @@ jobs:
             echo "   available on GitHub runners yet."
             echo ""
             echo "   To pass CI, run tests locally and include attestation:"
-            echo "   [steno-tests-passed: N tests in Xs]"
+            echo "   [pear-tests-passed: N tests in Xs]"
             exit 1
           fi
 

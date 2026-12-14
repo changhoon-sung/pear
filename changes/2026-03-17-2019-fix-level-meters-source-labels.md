@@ -89,7 +89,7 @@ wire-protocol `source` field reflects reality and the TUI's `[MIC]` /
 
 ## Testing
 
-[steno-tests-passed: 169 tests in 0.7s]
+[pear-tests-passed: 169 tests in 0.7s]
 
 - Existing engine tests pass after the protocol change.
 - Mock factory now records source per recognizer creation, enabling

@@ -5,7 +5,7 @@
 On 2026-07-29 a ~7-hour recording ran the transcription pipeline into a backlog.
 Segments landed in the DB up to 49 minutes after the audio they described. A watcher
 subagent polling `WHERE sequenceNumber > :cursor ORDER BY sequenceNumber` every 35–75s saw
-the tail stop advancing and read it as the room going quiet. Steno was restarted three
+the tail stop advancing and read it as the room going quiet. Pear was restarted three
 times to clear the lag, so one meeting became four sessions. Dedup, which should have
 halved the transcription load, marked 107 of 2115 mic rows and then stopped.
 

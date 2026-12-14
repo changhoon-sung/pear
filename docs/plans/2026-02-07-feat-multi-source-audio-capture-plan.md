@@ -9,11 +9,11 @@ brainstorm: docs/brainstorms/2026-02-07-multi-source-audio-capture-brainstorm.md
 
 ## Overview
 
-Add system/app audio capture alongside the existing microphone input so Steno can transcribe both sides of a conversation during Zoom/Teams/FaceTime calls. Uses macOS Core Audio Taps API (`AudioHardwareCreateProcessTap`) -- no virtual audio driver installation required. Two independent speech recognizers provide speaker attribution: "You" (mic) vs "Others" (system audio).
+Add system/app audio capture alongside the existing microphone input so Pear can transcribe both sides of a conversation during Zoom/Teams/FaceTime calls. Uses macOS Core Audio Taps API (`AudioHardwareCreateProcessTap`) -- no virtual audio driver installation required. Two independent speech recognizers provide speaker attribution: "You" (mic) vs "Others" (system audio).
 
 ## Problem Statement
 
-Steno currently only captures microphone audio. During video calls, the other participants' audio (coming through the system output) is not transcribed. Users want a complete meeting transcript without installing third-party audio routing software.
+Pear currently only captures microphone audio. During video calls, the other participants' audio (coming through the system output) is not transcribed. Users want a complete meeting transcript without installing third-party audio routing software.
 
 ## Scope: What's In and What's Deferred
 
@@ -71,7 +71,7 @@ Define the protocol, add source tracking to the data model, and run the DB migra
 ### AudioSource Protocol
 
 ```swift
-// Sources/Steno/Audio/AudioSource.swift
+// Sources/Pear/Audio/AudioSource.swift
 public protocol AudioSource: Sendable {
     var name: String { get }
     var sourceType: AudioSourceType { get }
@@ -93,7 +93,7 @@ Design notes:
 ### AudioSourceType
 
 ```swift
-// Inline in Sources/Steno/Models/TranscriptSegment.swift (not a separate file)
+// Inline in Sources/Pear/Models/TranscriptSegment.swift (not a separate file)
 public enum AudioSourceType: String, Sendable, Codable, Equatable {
     case microphone    // "You"
     case systemAudio   // "Others"
@@ -105,17 +105,17 @@ public enum AudioSourceType: String, Sendable, Codable, Equatable {
 **Rule:** All modified initializers get `source: AudioSourceType = .microphone` as a default parameter so existing call sites do not break.
 
 **Files to modify:**
-- `Sources/Steno/Models/TranscriptSegment.swift` -- add `AudioSourceType` enum, add `source: AudioSourceType = .microphone` field
-- `Sources/Steno/Models/StoredSegment.swift` -- add `source: AudioSourceType = .microphone` field, update `StoredSegment.from()` conversion
-- `Sources/Steno/Storage/Records/SegmentRecord.swift` -- add `source` column mapping
-- `Sources/Steno/Storage/DatabaseConfiguration.swift` -- new migration `"20260207_001_add_segment_source"`: `ALTER TABLE segments ADD COLUMN source TEXT NOT NULL DEFAULT 'microphone'`
-- `Sources/Steno/Views/MainView.swift` -- add `source: AudioSourceType = .microphone` to `TranscriptEntry`
+- `Sources/Pear/Models/TranscriptSegment.swift` -- add `AudioSourceType` enum, add `source: AudioSourceType = .microphone` field
+- `Sources/Pear/Models/StoredSegment.swift` -- add `source: AudioSourceType = .microphone` field, update `StoredSegment.from()` conversion
+- `Sources/Pear/Storage/Records/SegmentRecord.swift` -- add `source` column mapping
+- `Sources/Pear/Storage/DatabaseConfiguration.swift` -- new migration `"20260207_001_add_segment_source"`: `ALTER TABLE segments ADD COLUMN source TEXT NOT NULL DEFAULT 'microphone'`
+- `Sources/Pear/Views/MainView.swift` -- add `source: AudioSourceType = .microphone` to `TranscriptEntry`
 
 **Note:** `TranscriptionResult` in `SpeechRecognitionService.swift` does NOT get a `source` field. The recognizer doesn't know where its audio came from -- ViewState tags the source when creating `TranscriptEntry` and `TranscriptSegment` based on which recognizer task produced the result.
 
 **Files to create:**
-- `Sources/Steno/Audio/AudioSource.swift` -- protocol
-- `Tests/StenoTests/Mocks/MockAudioSource.swift`
+- `Sources/Pear/Audio/AudioSource.swift` -- protocol
+- `Tests/PearTests/Mocks/MockAudioSource.swift`
 
 **TDD order:**
 1. Write `AudioSourceType` enum and `MockAudioSource` (test-supporting types first)
@@ -143,15 +143,15 @@ public enum AudioSourceType: String, Sendable, Codable, Equatable {
 Implement system audio capture using Core Audio Taps. This is the hard part.
 
 **Files to create:**
-- `Sources/Steno/Audio/SystemAudioSource.swift` -- Core Audio Taps implementation, conforms to `AudioSource`
-- `Tests/StenoTests/Audio/SystemAudioSourceTests.swift`
+- `Sources/Pear/Audio/SystemAudioSource.swift` -- Core Audio Taps implementation, conforms to `AudioSource`
+- `Tests/PearTests/Audio/SystemAudioSourceTests.swift`
 
 **Files to modify:**
 - `Resources/Info.plist` -- add `NSAudioCaptureUsageDescription`
 
 **Implementation (all-system-audio mode only for v1):**
 
-1. **Create tap:** `CATapDescription(stereoGlobalTapButExcludeProcesses: [ownProcessAudioObjectID])` -- captures everything except Steno's own audio
+1. **Create tap:** `CATapDescription(stereoGlobalTapButExcludeProcesses: [ownProcessAudioObjectID])` -- captures everything except Pear's own audio
 2. **Create process tap:** `AudioHardwareCreateProcessTap(tapDescription, &tapID)`
 3. **Read tap UUID:** `kAudioTapPropertyUID` from the tap object
 4. **Create aggregate device:** Dictionary with `kAudioAggregateDeviceTapListKey` containing the tap UUID
@@ -198,7 +198,7 @@ Implement system audio capture using Core Audio Taps. This is the hard part.
 Connect the system audio source to ViewState and update the display. No coordinator class -- ViewState manages two sources directly.
 
 **Files to modify:**
-- `Sources/Steno/Views/MainView.swift` -- ViewState changes + display updates
+- `Sources/Pear/Views/MainView.swift` -- ViewState changes + display updates
 
 ### ViewState Changes
 
@@ -296,23 +296,23 @@ The second recognizer is a parallel `Task` that:
 ## File Summary
 
 ### New files (4)
-- `Sources/Steno/Audio/AudioSource.swift` -- protocol
-- `Sources/Steno/Audio/SystemAudioSource.swift` -- Core Audio Taps implementation
-- `Tests/StenoTests/Audio/SystemAudioSourceTests.swift`
-- `Tests/StenoTests/Mocks/MockAudioSource.swift`
+- `Sources/Pear/Audio/AudioSource.swift` -- protocol
+- `Sources/Pear/Audio/SystemAudioSource.swift` -- Core Audio Taps implementation
+- `Tests/PearTests/Audio/SystemAudioSourceTests.swift`
+- `Tests/PearTests/Mocks/MockAudioSource.swift`
 
 ### Modified files (~6)
-- `Sources/Steno/Models/TranscriptSegment.swift` -- add `AudioSourceType` enum + `source` field
-- `Sources/Steno/Models/StoredSegment.swift` -- add `source` field
-- `Sources/Steno/Storage/Records/SegmentRecord.swift` -- add `source` column
-- `Sources/Steno/Storage/DatabaseConfiguration.swift` -- migration `20260207_001_add_segment_source`
-- `Sources/Steno/Views/MainView.swift` -- ViewState (system audio toggle, display labels, dual partials, keyboard shortcut)
+- `Sources/Pear/Models/TranscriptSegment.swift` -- add `AudioSourceType` enum + `source` field
+- `Sources/Pear/Models/StoredSegment.swift` -- add `source` field
+- `Sources/Pear/Storage/Records/SegmentRecord.swift` -- add `source` column
+- `Sources/Pear/Storage/DatabaseConfiguration.swift` -- migration `20260207_001_add_segment_source`
+- `Sources/Pear/Views/MainView.swift` -- ViewState (system audio toggle, display labels, dual partials, keyboard shortcut)
 - `Resources/Info.plist` -- `NSAudioCaptureUsageDescription`
 
 ### Test files modified (~3)
-- `Tests/StenoTests/Models/TranscriptSegmentTests.swift`
-- `Tests/StenoTests/Storage/SQLiteTranscriptRepositoryTests.swift`
-- `Tests/StenoTests/Storage/DatabaseConfigurationTests.swift`
+- `Tests/PearTests/Models/TranscriptSegmentTests.swift`
+- `Tests/PearTests/Storage/SQLiteTranscriptRepositoryTests.swift`
+- `Tests/PearTests/Storage/DatabaseConfigurationTests.swift`
 
 ---
 
@@ -320,13 +320,13 @@ The second recognizer is a parallel `Task` that:
 
 ### Internal
 - Brainstorm: `docs/brainstorms/2026-02-07-multi-source-audio-capture-brainstorm.md`
-- Current audio pipeline: `Sources/Steno/Views/MainView.swift:1057-1098`
-- AudioTapProcessor: `Sources/Steno/Views/MainView.swift:148-225`
-- Device enumeration: `Sources/Steno/Views/MainView.swift:56-146`
-- SpeechRecognitionService protocol: `Sources/Steno/Speech/SpeechRecognitionService.swift`
-- TranscriptSegment model: `Sources/Steno/Models/TranscriptSegment.swift`
-- DB schema: `Sources/Steno/Storage/DatabaseConfiguration.swift:61-108`
-- Entitlements: `Resources/Steno.entitlements`
+- Current audio pipeline: `Sources/Pear/Views/MainView.swift:1057-1098`
+- AudioTapProcessor: `Sources/Pear/Views/MainView.swift:148-225`
+- Device enumeration: `Sources/Pear/Views/MainView.swift:56-146`
+- SpeechRecognitionService protocol: `Sources/Pear/Speech/SpeechRecognitionService.swift`
+- TranscriptSegment model: `Sources/Pear/Models/TranscriptSegment.swift`
+- DB schema: `Sources/Pear/Storage/DatabaseConfiguration.swift:61-108`
+- Entitlements: `Resources/Pear.entitlements`
 
 ### External
 - [Apple: Capturing system audio with Core Audio taps](https://developer.apple.com/documentation/CoreAudio/capturing-system-audio-with-core-audio-taps)

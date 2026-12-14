@@ -22,7 +22,7 @@ TUI collapses the full health surface onto two indicators, even though
 two distinct sources of state already exist below it:
 
 - The daemon's `EngineStatus` enum
-  (`daemon/Sources/StenoDaemon/Engine/RecordingEngineDelegate.swift`):
+  (`daemon/Sources/PearDaemon/Engine/RecordingEngineDelegate.swift`):
   `idle`, `starting`, `recording`, `stopping`, `error`, `recovering`,
   `paused` — the actual engine state machine.
 - Derived health signals layered on top of `EngineStatus` by the TUI:
@@ -110,7 +110,7 @@ doesn't leave a task running into the next session.
 
 ### U9 — TUI surface (commit `8599f0c`)
 
-- **Keybind remap** in `cmd/steno/internal/app/keymap.go`:
+- **Keybind remap** in `cmd/pear/internal/app/keymap.go`:
   - `space` → `demarcate` (no longer toggles `recording`).
   - `p` → pause/resume toggle (30-min auto-resume default).
   - `shift-p` → indefinite pause / resume toggle.
@@ -133,10 +133,10 @@ doesn't leave a task running into the next session.
 - **Heal markers** rendered inline in the segment timeline, between the
   boundary segments: `⚠ healed after 12s gap`.
 - **First-launch consent banner**, gated on the marker file
-  `~/Library/Application Support/Steno/.first_launch_seen`. Renders
+  `~/Library/Application Support/Pear/.first_launch_seen`. Renders
   above the timeline (NOT in the status bar — preserves the always-visible
   state surface). Text:
-  > Steno is now always-on. Recording started. Press space to mark a
+  > Pear is now always-on. Recording started. Press space to mark a
   > session boundary, p to pause for 30 min, shift-p to pause indefinitely.
   > Press any key to dismiss.
   Dismisses on any key; on dismiss, writes the marker file. Persistent
@@ -145,13 +145,13 @@ doesn't leave a task running into the next session.
   grants are *capability* grants, not acknowledgement of the recording
   *model*.
 - **Default-filter on dedup'd segments**: every segment query in
-  `cmd/steno/internal/db/store.go` now appends `WHERE duplicate_of IS
+  `cmd/pear/internal/db/store.go` now appends `WHERE duplicate_of IS
   NULL`. The default view shows one logical transcript per utterance.
 - **Error history ring buffer** (last 10) + modal (key `e`).
 - **DISCONNECTED state** distinct from RECOVERING (the latter is a
   daemon-emitted health event; the former means the TUI lost the
   socket).
-- Go protocol mirror in `cmd/steno/internal/daemon/protocol.go` updated
+- Go protocol mirror in `cmd/pear/internal/daemon/protocol.go` updated
   for U10's commands and `pauseStateChanged` events.
 
 ### A note on event routing
@@ -188,7 +188,7 @@ follow-up in the `EventBroadcaster` comment but not blocking.
 - **Marker file for first-launch state**, not stored in the daemon's
   SQLite. The hint is a TUI-side concern; users running the daemon
   headless or via the MCP surface shouldn't see it. A file in
-  `~/Library/Application Support/Steno/` is the lightest persistence
+  `~/Library/Application Support/Pear/` is the lightest persistence
   that survives reinstall-and-relaunch.
 - **Default segment query filters duplicates.** Every call site through
   `db.Store` gets the filter. The `d` keybind that the plan suggested
@@ -202,7 +202,7 @@ follow-up in the `EventBroadcaster` comment but not blocking.
   breaks the assumption, the documented fallback is to plumb wall-clock
   timestamps through the audio path independently. Flagged in the
   commit body so future-us isn't surprised.
-- **`STENO_SUPPRESS_FIRST_LAUNCH_BANNER=1` test seam.** Legacy
+- **`PEAR_SUPPRESS_FIRST_LAUNCH_BANNER=1` test seam.** Legacy
   keypress tests would otherwise need to mock `$HOME` to stay hermetic.
   The env var is a one-line escape hatch.
 
@@ -238,7 +238,7 @@ follow-up in the `EventBroadcaster` comment but not blocking.
   round-trip with the new fields. **Did NOT** physically disconnect
   AirPods — covered by unit tests against bubbletea `Update`.
 
-`[steno-tests-passed: 474 tests in 4.5s]` (349 daemon Swift + 125 Go)
+`[pear-tests-passed: 474 tests in 4.5s]` (349 daemon Swift + 125 Go)
 per commit attestation.
 
 ## What's Next

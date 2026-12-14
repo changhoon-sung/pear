@@ -9,7 +9,7 @@
 # - Skips checks for main branch (CI handles it)
 #
 # Test Attestation Format:
-#   [steno-tests-passed: X tests in Ys]
+#   [pear-tests-passed: X tests in Ys]
 #
 # Installation:
 #   mkdir -p .githooks
@@ -108,7 +108,7 @@ while read local_ref local_sha remote_ref remote_sha; do
         echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
         echo ""
         echo "Expected format in commit message:"
-        echo "  [steno-tests-passed: X tests in Ys]"
+        echo "  [pear-tests-passed: X tests in Ys]"
         echo ""
         echo "RECOMMENDED: Run tests and amend your commit:"
         echo "  <run your tests>"

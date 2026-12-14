@@ -8,7 +8,7 @@ On macOS 27, AnalyzerAudioFeeder uses Apple's AnalyzerInputConverter and flushes
 
 The optional lowLatencyTranscription setting defaults off. It enables fastResults without changing the language picker or shutdown behavior.
 
-A test-safety issue was found during verification: the existing Go live tests auto-attached whenever the user's daemon existed. All five now require STENO_LIVE_TESTS=1; normal runs skip them even when a daemon is running. Swift test settings are isolated with STENO_SETTINGS_PATH.
+A test-safety issue was found during verification: the existing Go live tests auto-attached whenever the user's daemon existed. All five now require PEAR_LIVE_TESTS=1; normal runs skip them even when a daemon is running. Swift test settings are isolated with PEAR_SETTINGS_PATH.
 
 ## Short synthetic streaming comparison
 

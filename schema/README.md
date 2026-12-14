@@ -1,13 +1,13 @@
-# Steno SQLite Schema
+# Pear SQLite Schema
 
-This directory documents the SQLite schema shared between Steno's two components:
+This directory documents the SQLite schema shared between Pear's two components:
 
-- **steno-daemon** (Swift) — writes sessions, segments, summaries, topics
-- **steno** (Go) — reads for TUI display and MCP queries
+- **pear-daemon** (Swift) — writes sessions, finalized segments, the live feed and the personal audio archive
+- **pear** (Go) — reads for TUI display and MCP queries
 
 ## Database Location
 
-`~/Library/Application Support/Steno/steno.sqlite`
+`~/Library/Application Support/Pear/pear.sqlite`
 
 WAL mode is used for concurrent read/write access. The Swift writer enables it
 explicitly via `PRAGMA journal_mode = WAL` in `DatabaseConfiguration.prepareDatabase`
@@ -24,12 +24,17 @@ explicitly via `PRAGMA journal_mode = WAL` in `DatabaseConfiguration.prepareData
 | locale                    | TEXT    | NO       |         | e.g. "en_US"                                                           |
 | startedAt                 | REAL    | NO       |         | Unix timestamp                                                         |
 | endedAt                   | REAL    | YES      | NULL    | NULL if active                                                         |
-| title                     | TEXT    | YES      | NULL    | Optional user-assigned title                                           |
+| title                     | TEXT    | YES      | NULL    | User-assigned or generated locally when the session closes              |
+| location_name             | TEXT    | YES      | NULL    | Place or city from the session start, when available                    |
 | status                    | TEXT    | NO       | 'active'| "active", "completed", "interrupted"                                   |
 | createdAt                 | REAL    | NO       |         | Unix timestamp                                                         |
 | last_deduped_segment_seq  | INTEGER | NO       | 0       | Cursor advanced by `DedupCoordinator` (U11). Highest mic-seg seq evaluated. |
 | pause_expires_at          | REAL    | YES      | NULL    | Wall-clock expiry of a timed pause; NULL when not paused or paused indefinitely. |
 | paused_indefinitely       | INTEGER | NO       | 0       | `1` = pause has no auto-resume (privacy-critical disambiguator); `0` = either not paused or auto-resume governed by `pause_expires_at`. |
+
+### recording_pause
+
+One optional row keeps the current pause when the corresponding empty session is deleted. Its session ID is a resume token independent of the sessions table. The start of the pause, its expiration time and the indefinite flag preserve the same resume behavior across restarts. This table contains no speech, audio or location.
 
 ### segments
 
@@ -165,6 +170,33 @@ path, analyzer time included.
 
 **Indexes:** `idx_topics_session(sessionId)`
 
+### transcript_feed
+
+The daemon assigns a global `cursor INTEGER PRIMARY KEY AUTOINCREMENT` through an
+`AFTER INSERT` trigger on `segments`. The unique `segment_id` references a final and
+cascades on deletion. Initial migration enumerates existing rows in rowid order.
+A speaker or dedup update never allocates a cursor. Read pages in cursor order using
+one snapshot for `sqlite_sequence.seq` and visible entries. A deletion never
+rewinds the last issued cursor. Each agent retains its own offset.
+
+### audio_chunks
+
+Each row has an integer `id`, `session_id` referencing `sessions.id`, `source`,
+`track_id` for a continuous input stream, Unix `captured_at`, `duration` in
+seconds, and an `audio` blob containing a mono AAC-LC M4A. The capture clock
+uses the same anchor and sample counts as recognition. A manual boundary
+keeps the track ID while a restarted capture gets a new one. The playback
+query selects the source track and intersects blocks with the passage's
+capture interval. Deleting a session cascades to its blocks.
+
+### archive_passages
+
+Each new transcription writes separate UUID `id` rows with `chunk_id`,
+`model`, `text`, `offset` and `duration` in seconds, and Unix `created_at`.
+The capture instant is the chunk's `captured_at` plus the passage offset.
+Deleting a block cascades to its revisions. Only a successful full run
+publishes new passages, and the original segments stay unchanged.
+
 ## Migrations
 
 Migrations are managed by GRDB in the daemon. Other components should treat the schema as read-only.
@@ -176,3 +208,7 @@ Migrations are managed by GRDB in the daemon. Other components should treat the 
 5. `20260525_001_segment_audio_time` — adds audio-frame time (`audio_start`, `audio_end`) to segments for the diarization join axis (#64). Both nullable.
 6. `20260525_002_segment_speaker` — adds `speaker_id` (global speaker UUID) to segments for diarization speaker labels (#61). Nullable.
 7. `20260730_001_segment_captured_at` — adds `captured_at` (wall-clock audio capture time, recovered from the analyzer frame timeline) to segments, backfills it from `startedAt` for prior rows, and adds the `idx_segments_session_captured` partial index so the default transcript read — now ordered on the capture axis (#85) — does not sort a long session's rows on every query. Nullable with a full backfill, so no reader breaks.
+8. `20261212_001_independent_feed` adds the commit cursor and insert trigger.
+9. `20261212_002_audio_archive` adds audio blocks, revisions and search indexes.
+10. `20261212_003_session_place` adds the optional session place name.
+11. `20261212_004_recording_pause` preserves the current pause separately when its empty session is removed.

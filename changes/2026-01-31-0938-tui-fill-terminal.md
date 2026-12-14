@@ -15,7 +15,7 @@ ignored the terminal dimensions.
 
 ## How
 
-Single-file change in `Sources/Steno/Views/MainView.swift` (+14 / -19).
+Single-file change in `Sources/Pear/Views/MainView.swift` (+14 / -19).
 
 - Added `frame(maxWidth: .infinity, maxHeight: .infinity)` to the root
   view so it expands to fill the terminal instead of sizing to its
@@ -48,12 +48,12 @@ but was sitting in the same working tree and was cheap to ship together.
 
 - 25 tests passing locally; none of them cover view layout (TUI rendering
   isn't tested in the suite at this point), so verification was manual:
-  run `swift run steno` and confirm the view fills the terminal and
+  run `swift run pear` and confirm the view fills the terminal and
   resizes cleanly.
 - Build is clean — the CFString fix eliminated the warnings that had
   been showing up on every build.
 
-[steno-tests-passed: 25 tests in 0.2s]
+[pear-tests-passed: 25 tests in 0.2s]
 
 ## What's Next
 

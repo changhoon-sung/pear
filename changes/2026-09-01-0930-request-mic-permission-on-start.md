@@ -15,13 +15,13 @@ Nothing anywhere in the daemon called
 `PermissionService.requestMicrophoneAccess()`. The protocol had the
 method, `SystemPermissionService` implemented it, the mock tracked it —
 but no production code path invoked it. macOS therefore never showed
-the TCC prompt, `steno-daemon` never appeared under System Settings →
+the TCC prompt, `pear-daemon` never appeared under System Settings →
 Privacy & Security → Microphone, and `tccutil reset Microphone
-com.steno.daemon` reported no such bundle because TCC had no record of
+com.pear.daemon` reported no such bundle because TCC had no record of
 the app at all. The user saw `✗ FAILED — see error` in the TUI with no
 way to grant access.
 
-This bites hardest in the recommended setup: `steno-daemon install`
+This bites hardest in the recommended setup: `pear-daemon install`
 runs the daemon under launchd, where there is no terminal session to
 inherit permission from, so the daemon's own TCC identity is the only
 one that matters.
@@ -74,7 +74,7 @@ ensureMicrophonePermission()`.
 - Extended `permissionDeniedThrows`: still throws and parks in
   `.error`, and now also asserts the engine actually asked before
   giving up.
-- Full suite passes (daemon + steno).
+- Full suite passes (daemon + pear).
 
 ## What's Next
 

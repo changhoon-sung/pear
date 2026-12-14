@@ -21,7 +21,7 @@ data.
 
 ## How
 
-One-file defaults change in `daemon/Sources/StenoDaemon/Models/StenoSettings.swift`:
+One-file defaults change in `daemon/Sources/PearDaemon/Models/PearSettings.swift`:
 flip the default `retentionDays` from `90` to `0` (indefinite).
 
 The `applyRetentionPolicy` short-circuit (`guard retentionDays > 0 else
@@ -42,15 +42,15 @@ no-ops by default.
 - **Keep the prune capability.** This is a default-policy change, not
   a feature removal. Users who want a rolling window for privacy or
   storage reasons set `retentionDays` to a positive integer in
-  `~/Library/Application Support/Steno/settings.json` and the existing
+  `~/Library/Application Support/Pear/settings.json` and the existing
   sweep runs.
 
 ## Testing
 
-`[steno-tests-passed: 488 tests in 25s]`
+`[pear-tests-passed: 488 tests in 25s]`
 
 The existing retention-policy tests cover the `> 0` path; the default
-change is exercised by `StenoSettings`' decode-with-defaults tests.
+change is exercised by `PearSettings`' decode-with-defaults tests.
 
 ## What's Next
 

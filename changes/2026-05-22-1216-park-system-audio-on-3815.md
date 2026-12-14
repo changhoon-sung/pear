@@ -119,7 +119,7 @@ Commit `f4ec1a2` resolves four Copilot threads:
 
 ## Testing
 
-`[steno-tests-passed: 509 tests in 9s]`
+`[pear-tests-passed: 509 tests in 9s]`
 
 - **Classifier**: the existing `-3815 → .retry` test flipped to
   `-3815 → .parkUntilDisplay`. Other code mappings unchanged.

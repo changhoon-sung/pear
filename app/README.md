@@ -1,18 +1,18 @@
-# Steno (macOS app)
+# Pear (macOS app)
 
-A native SwiftUI front-end to `steno-daemon` — a graphical alternative to the
+A native SwiftUI front-end to `pear-daemon` — a graphical alternative to the
 terminal TUI for everyday use.
 
 The app owns **no** capture or transcription logic. It is a thin client of the
 exact same daemon the TUI uses:
 
 - **Live loop** over the daemon's NDJSON Unix socket
-  (`~/Library/Application Support/Steno/steno.sock`): partial + finalized
+  (`~/Library/Application Support/Pear/pear.sock`): partial + finalized
   transcript, mic/system level meters, recording/pause/recovery status, model
   readiness, and speaker labels.
 - **Topics** read from the daemon's SQLite view
-  (`~/Library/Application Support/Steno/steno.sqlite`, read-only).
-- **Daemon lifecycle**: locates `steno-daemon` (co-located → `$STENO_DAEMON_PATH`
+  (`~/Library/Application Support/Pear/pear.sqlite`, read-only).
+- **Daemon lifecycle**: locates `pear-daemon` (co-located → `$PEAR_DAEMON_PATH`
   → `~/.local/bin` → `PATH`), auto-starts it, and reconnects if the socket drops.
 - **Health + restart**: an engine-health chip (header and menu bar) shows whether
   the daemon is healthy / unreachable / stopped / errored, with a one-click
@@ -22,9 +22,9 @@ exact same daemon the TUI uses:
 ## Run
 
 ```bash
-make run-app      # build, bundle, sign, and launch Steno.app
-make build-app    # just assemble app/.build/Steno.app
-make test-app     # StenoCore unit tests
+make run-app      # build, bundle, sign, and launch Pear.app
+make build-app    # just assemble app/.build/Pear.app
+make test-app     # PearCore unit tests
 ```
 
 Requires the daemon installed (`make install`) or discoverable on `PATH`.
@@ -35,7 +35,7 @@ Requires the daemon installed (`make install`) or discoverable on `PATH`.
 app/
 ├── Package.swift
 ├── Sources/
-│   ├── StenoCore/        # testable, no SwiftUI
+│   ├── PearCore/        # testable, no SwiftUI
 │   │   ├── DaemonProtocol.swift   # Codable wire types (mirror the daemon)
 │   │   ├── LineFramer.swift       # NDJSON framing
 │   │   ├── DaemonClient.swift     # NWConnection socket client
@@ -43,11 +43,11 @@ app/
 │   │   ├── SQLiteReader.swift     # read-only topic/segment/summary queries
 │   │   ├── Models.swift           # UI domain models
 │   │   └── AppModel.swift         # @Observable state; folds the event stream
-│   └── StenoApp/         # SwiftUI
-│       ├── StenoApp.swift         # @main: window + menu bar + commands
+│   └── PearApp/         # SwiftUI
+│       ├── PearApp.swift         # @main: window + menu bar + commands
 │       ├── Design/Theme.swift
 │       └── Views/                 # transcript, topics, transport, status, menu bar
-└── Tests/StenoCoreTests/
+└── Tests/PearCoreTests/
 ```
 
 ## Design notes

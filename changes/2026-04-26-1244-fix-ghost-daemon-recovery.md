@@ -52,7 +52,7 @@ The fix verifies daemon identity before signaling:
   with a 2s context timeout — `comm=` gives the full executable path on
   macOS, no command-line args, no truncation.
 - Decision tree after the 5s grace gate:
-  - basename == `steno-daemon` → kill (existing logic)
+  - basename == `pear-daemon` → kill (existing logic)
   - basename is something else → `CleanStale`, no kill, `recovered=true`
   - lookup error / timeout → `CleanStale`, no kill, `recovered=true`
   - lookup empty (PID disappeared between checks) → `CleanStale`,
@@ -62,9 +62,9 @@ The bias is deliberate: a false negative (failing to reap a real ghost) is
 recoverable — the subsequent spawn step will surface "socket bind failed"
 and the user can intervene. A false positive (killing some unrelated user
 process) has no recovery path. We match by basename, not full path,
-because the daemon binary lives at `~/.local/bin/steno-daemon`,
-`daemon/.build/{debug,release}/steno-daemon`, or wherever
-`$STENO_DAEMON_PATH` points.
+because the daemon binary lives at `~/.local/bin/pear-daemon`,
+`daemon/.build/{debug,release}/pear-daemon`, or wherever
+`$PEAR_DAEMON_PATH` points.
 
 ## Key Decisions
 
@@ -78,11 +78,11 @@ because the daemon binary lives at `~/.local/bin/steno-daemon`,
   not going to happen. Bounded so the TUI's first-run experience can't
   be held hostage by a hung process.
 - **Identity check by basename, not by checksum or path.** A
-  `${STENO_DAEMON_PATH}`-aware solution would have demanded canonicalizing
+  `${PEAR_DAEMON_PATH}`-aware solution would have demanded canonicalizing
   the path and handling all the symlink edge cases. Basename-equals
   catches the recycled-PID case without that complexity. The only
   collision is another binary on the system literally named
-  `steno-daemon`, which is a non-problem.
+  `pear-daemon`, which is a non-problem.
 - **`recovered=true` even when we *don't* kill.** Stale PID + socket
   files are *always* cleaned in the recovery path, even when the identity
   check tells us not to kill. The caller treats "ghost recovered" and
@@ -102,7 +102,7 @@ because the daemon binary lives at `~/.local/bin/steno-daemon`,
 ## Testing
 
 - Healthy socket short-circuit returns nil immediately.
-- Old PID file + live `/bin/sleep` ghost (basename `steno-daemon`
+- Old PID file + live `/bin/sleep` ghost (basename `pear-daemon`
   injected via mock identifier) + sentinel socket file → kill + clean.
 - Fresh PID file (`<5s`) + live sleeper → no-op, sleeper unharmed,
   grace gate runs before identity check (verified by injecting a
@@ -115,19 +115,19 @@ because the daemon binary lives at `~/.local/bin/steno-daemon`,
 - Boundary: PID file mtime exactly at 5s → treated as ghost
   (the comparison is `>=`, not `>`).
 - PID-reuse safety: injected identifier returning `/bin/sleep` (not
-  `steno-daemon`) against a real spawned sleeper → sleeper is NOT
+  `pear-daemon`) against a real spawned sleeper → sleeper is NOT
   killed, stale state is still cleaned.
 - ps timeout / lookup error → conservative path (clean files,
   no kill).
 - Live `ps`-based identifier exercised against a real subprocess and
   against a missing PID (sentinel return: `("", nil)`).
 
-Live-daemon integration tests in `cmd/steno/internal/daemon/` have a
+Live-daemon integration tests in `cmd/pear/internal/daemon/` have a
 pre-existing flake under parallel `go test ./...` (contention against
 real-daemon recording engine). They pass under `go test -p 1 ./...`;
 the commit attestation reflects the sequential run.
 
-`[steno-tests-passed: 261 tests in 21s]` per commit attestation.
+`[pear-tests-passed: 261 tests in 21s]` per commit attestation.
 
 ## What's Next
 

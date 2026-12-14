@@ -195,7 +195,7 @@ alongside it.
 - Verified absence of SIGTRAP across a multi-minute recording with
   both mic-only and mic+system-audio modes
 
-[steno-tests-passed: 169 tests in 0.7s]
+[pear-tests-passed: 169 tests in 0.7s]
 
 ## What's Next
 
