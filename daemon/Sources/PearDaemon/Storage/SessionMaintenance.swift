@@ -65,6 +65,20 @@ extension AudioArchive {
                        arguments: [key])
     }
 
+    /// Apply the duration setting only to an explicitly completed recording.
+    /// A clock correction, missing end time or interrupted session cannot qualify.
+    func removeShortSession(_ id: UUID, minimum: TimeInterval) async throws -> Bool {
+        guard minimum.isFinite, minimum > 0 else { return false }
+        return try await queue.write { db in
+            guard let row = try SessionRecord.fetchOne(db, key: id.uuidString),
+                  row.status == "completed", let end = row.endedAt,
+                  end >= row.startedAt, end - row.startedAt < minimum else { return false }
+            try Self.detachPause(row, in: db)
+            try Self.removeSession(id, in: db, recordingDirectory: Self.recordingDirectory)
+            return true
+        }
+    }
+
     /// Work on a snapshot of closed IDs. Recheck eligibility inside each
     /// transaction. Model inference must never keep the audio writer waiting.
     func maintain(session: UUID? = nil, pruneEmpty: Bool,

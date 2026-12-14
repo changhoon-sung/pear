@@ -365,7 +365,6 @@ extension RecordingEngine {
         currentMicSegmentPeak = 0
 
         pendingDemarcate = false
-        clearDemarcationRouting()
 
         // U12: dedup + empty-session prune for the just-closed session.
         // Done AFTER the cancel-all above so the synchronous pass we run
@@ -438,6 +437,5 @@ extension RecordingEngine {
         currentMicSegmentPeak = 0
         pausedSessionId = nil
         pendingDemarcate = false
-        clearDemarcationRouting()
     }
 }

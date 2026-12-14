@@ -112,12 +112,12 @@ struct SessionContextTests {
         closed.finish()
         var opened: [UUID] = []
         var finalized: [UUID] = []
-        var delays: [Bool] = []
+        var pendingFinals: [Bool] = []
         for await id in openings { opened.append(id) }
-        for await (id, wait) in closings { finalized.append(id); delays.append(wait) }
+        for await (id, pending) in closings { finalized.append(id); pendingFinals.append(pending) }
         #expect(opened == [first.id, second.id])
         #expect(finalized == opened)
-        #expect(delays == [true,false])
+        #expect(pendingFinals == [false, false]) // Both sessions drained without speech.
     }
 
     @Test func titleDoesNotReplaceAnEditMadeDuringGeneration() async throws {
@@ -138,5 +138,50 @@ struct SessionContextTests {
         }
         #expect(stats.titled == 0 && stats.removed == 0)
         #expect(try await repo.session(session.id)?.title == "Manual")
+    }
+}
+
+extension SessionContextTests {
+    @Test @MainActor func minimumDurationOnlyAppliesToNewCompletedSessionsWhenEnabled() async throws {
+        for minimum in [0.0, 60.0] {
+            let db = try DatabaseConfiguration.makeInMemoryQueue()
+            let repo = SQLiteTranscriptRepository(dbQueue: db)
+            let existing = try await repo.createSession(locale: .current)
+            try await repo.endSession(existing.id)
+            let engine = RecordingEngine(repository: repo, permissionService: MockPermissionService(),
+                audioSourceFactory: MockAudioSourceFactory(), speechRecognizerFactory: MockSpeechRecognizerFactory(),
+                emptySessionMinDurationSeconds: minimum, archive: AudioArchive(queue: db))
+            let session = try await engine.start()
+            await engine.handleRecognizerResult(RecognizerResult(text: "yes", isFinal: true), offset: 0)
+            try await engine.pause()
+            let saved = try await repo.session(session.id)
+            #expect((saved == nil) == (minimum > 0))
+            let rows = try await repo.segments(for: session.id)
+            #expect(rows.count == (minimum == 0 ? 1 : 0))
+            #expect(try await repo.session(existing.id) != nil)
+            let anchor = try #require(try await repo.mostRecentlyModifiedSession())
+            #expect(anchor.pausedIndefinitely)
+            #expect(anchor.id == session.id)
+            try await engine.resume()
+            await engine.stop()
+        }
+    }
+}
+
+extension SessionContextTests {
+    @Test func shortRecordingRuleRequiresKnownDurationAndStrictCutoff() async throws {
+        let db = try DatabaseConfiguration.makeInMemoryQueue()
+        let archive = AudioArchive(queue: db)
+        for (status, end) in [("active", 11.0), ("completed", 15.0), ("interrupted", 12.0), ("completed", 9.0)] {
+            let id = UUID()
+            try await db.write { db in
+                try db.execute(sql: """
+                    INSERT INTO sessions(id,locale,startedAt,endedAt,createdAt,status)
+                    VALUES (?,'en-US',10,?,10,?)
+                    """, arguments: [id.uuidString, end, status])
+            }
+            let removed = try await archive.removeShortSession(id, minimum: 5)
+            #expect(!removed)
+        }
     }
 }

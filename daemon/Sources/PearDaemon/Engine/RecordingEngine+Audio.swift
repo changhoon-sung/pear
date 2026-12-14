@@ -57,8 +57,9 @@ extension RecordingEngine {
                 // latency to the live transcript. The ring buffer is its own
                 // actor — this does not touch RecordingEngine's isolation.
                 await box.ringBuffer.append(samples: samples, sampleRate: sampleRate)
-                guard let archive, let session = await self?.currentSession else { continue }
-                if let prior = block, prior.session != session.id || prior.rate != sampleRate ||
+                let capturedAt = anchor.addingTimeInterval(offset)
+                guard let archive, let sessionId = await self?.sessionForAudio(at: capturedAt) else { continue }
+                if let prior = block, prior.session != sessionId || prior.rate != sampleRate ||
                     prior.duration >= AudioArchive.chunkSeconds {
                     // Encoding + SQLite I/O run off the recognizer path. Bound
                     // the backlog to one pending write per source.
@@ -69,8 +70,8 @@ extension RecordingEngine {
                     block = nil
                 }
                 if block == nil {
-                    block = AudioArchive.Block(session: session.id, source: kind, track: track,
-                        start: anchor.timeIntervalSince1970 + offset, rate: sampleRate)
+                    block = AudioArchive.Block(session: sessionId, source: kind, track: track,
+                        start: capturedAt.timeIntervalSince1970, rate: sampleRate)
                 }
                 block?.samples.append(contentsOf: samples)
                 offset += Double(samples.count) / sampleRate

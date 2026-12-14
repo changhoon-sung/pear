@@ -73,13 +73,14 @@ public actor RecordingEngine {
 
     // MARK: - Session cleanup
 
-    // Used only by engines without a personal archive. Archive maintenance
-    // keeps every session with speech, regardless of its duration.
+    // The archive honors an explicit minimum duration, never a text length limit.
     let emptySessionMinChars: Int
     let emptySessionMinDurationSeconds: Double
 
     // MARK: - Audio capture
     let archive: AudioArchive?
+    /// The second argument is true while a manual split may still receive speech.
+    /// Only a non-destructive title pass is safe until the final notification.
     let onSessionClosed: @Sendable (UUID, Bool) -> Void
     var recognitionFeeds: [AudioSourceType: RecognitionFeed] = [:]
     var switchingSources = Set<AudioSourceType>()
@@ -278,8 +279,10 @@ public actor RecordingEngine {
     /// matches the pre-pause configuration.
     var lastUsedSystemAudio: Bool = false
 
-    var sessionBoundary: SessionBoundary?
-    var demarcationClearTask: Task<Void, Never>?
+    // One entry per manual split in the current uninterrupted capture.
+    var sessionBoundaries: [SessionBoundary] = []
+    // Non-nil while the repository is committing a manual session boundary.
+    var splitWaiters: [CheckedContinuation<Void, Never>]?
     /// Replay the requested boundary once recovery completes.
     var pendingDemarcate = false
 
@@ -405,7 +408,7 @@ public actor RecordingEngine {
         self.dedupCoordinator = dedupCoordinator
         self.dedupTriggerDebounce = dedupTriggerDebounce
         self.emptySessionMinChars = archive == nil ? emptySessionMinChars : 0
-        self.emptySessionMinDurationSeconds = archive == nil ? emptySessionMinDurationSeconds : 0
+        self.emptySessionMinDurationSeconds = emptySessionMinDurationSeconds
         self.archive = archive
         self.onSessionClosed = onSessionClosed
         self.deviceEnumerator = deviceEnumerator

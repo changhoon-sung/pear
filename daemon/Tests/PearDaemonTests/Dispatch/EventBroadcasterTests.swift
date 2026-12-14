@@ -68,8 +68,9 @@ struct EventBroadcasterTests {
         let segment = StoredSegment(
             sessionId: UUID(),
             text: "test segment",
-            startedAt: segmentStart,
+            startedAt: segmentStart.addingTimeInterval(30),
             endedAt: Date(),
+            capturedAt: segmentStart,
             sequenceNumber: 5,
             source: .systemAudio
         )

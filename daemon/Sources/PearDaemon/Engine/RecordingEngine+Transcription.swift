@@ -2,6 +2,7 @@ import Foundation
 
 extension RecordingEngine {
     func handleRecognizerResult(_ result: RecognizerResult, offset: TimeInterval) async {
+        await waitForSplit()
         guard let session = currentSession else { return }
         guard result.isFinal, !result.text.isEmpty else {
             await emit(.partialText(result.isFinal ? "" : result.text, result.source))
@@ -25,6 +26,9 @@ extension RecordingEngine {
         // The session can change while the insert is suspended.
         if sessionId == currentSession?.id {
             segmentCount = persisted.sequenceNumber
+        } else if persisted.sequenceNumber == 1 && sessionBoundaries.contains(where: { $0.previousSession == sessionId }) {
+            // The session had no text at the split. It can now receive a title.
+            onSessionClosed(sessionId, true)
         }
         await emit(.segmentFinalized(persisted))
         scheduleDedupTrigger(sessionId: sessionId)

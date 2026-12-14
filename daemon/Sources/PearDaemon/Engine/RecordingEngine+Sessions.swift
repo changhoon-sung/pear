@@ -1,6 +1,6 @@
 import Foundation
 
-/// Routing metadata exists as a pair only while waiting for late finals.
+/// The session that owns speech captured before this manual split.
 struct SessionBoundary {
     let previousSession: UUID
     let time: Date
@@ -42,15 +42,8 @@ extension RecordingEngine {
         }
         lifecycleGeneration += 1
 
-        // Cluster-4 review fix: if a `demarcate()` call was queued during
-        // `.recovering` (pendingDemarcate=true) and the user pauses
-        // before recovery completes, the queue must NOT survive the
-        // pause. Otherwise the boundary would fire on the next
-        // return-to-`.recording` after a future resume — a stale
-        // intent that no longer matches user expectations. Drop the
-        // queue + any timestamp routing immediately.
+        // Cancel queued splits but keep routing until both recognizers drain.
         pendingDemarcate = false
-        clearDemarcationRouting()
 
         // Cancel any in-flight backoff/restart tasks. Their cancellable
         // sleeps abort with CancellationError and the tasks return early.
@@ -78,11 +71,6 @@ extension RecordingEngine {
             try? await repository.endSession(id)
         }
         currentSession = nil
-        // Cancel any dedup-trigger machinery — we are ending this
-        // session cleanly. (`pendingDemarcate` + demarcation routing
-        // were already cleared at the top of `pause()`; calling
-        // `clearDemarcationRouting()` again here would be redundant
-        // since no path could re-arm them between the gate and now.)
         cancelPendingDedup()
 
         // Persist pause state on the just-closed session (the canonical
@@ -241,10 +229,20 @@ extension RecordingEngine {
     func performDemarcate() async throws -> Session {
         lifecycleCommandsInFlight += 1
         defer { lifecycleCommandsInFlight -= 1 }
-        guard let closing = currentSession else {
+        guard !pauseInProgress, !isStopping, splitWaiters == nil,
+              let closing = currentSession else {
             throw RecordingEngineError.notRecording
         }
 
+        // Results arriving during the transaction must see either the committed
+        // split or the original session after rollback. Never wait for an input
+        // to drain while holding this gate.
+        splitWaiters = []
+        defer {
+            let waiters = splitWaiters
+            splitWaiters = nil
+            for waiter in waiters ?? [] { waiter.resume() }
+        }
         let demarcateAt = nowProvider()
 
         // Close the current session at T AND open a fresh active session
@@ -263,7 +261,8 @@ extension RecordingEngine {
             locale: currentLocale
         )
 
-        sessionBoundary = SessionBoundary(previousSession: closing.id, time: demarcateAt)
+        let hasFinals = segmentCount > 0
+        sessionBoundaries.append(SessionBoundary(previousSession: closing.id, time: demarcateAt))
         segmentCount = 0
 
         // Cancel any pending heal-marker — a demarcate is a clean session
@@ -276,42 +275,37 @@ extension RecordingEngine {
         // segment-finalize sees consistent state.
         currentSession = fresh
 
-        // Schedule a 10s grace task to clear demarcation routing if no
-        // post-T segment ever arrives (e.g., silence). Without this, a
-        // long-running pre-T finalize could route to the previous
-        // session forever.
-        demarcationClearTask?.cancel()
-        let grace: Double = 10.0
-        demarcationClearTask = Task { [weak self] in
-            do {
-                try await Task.sleep(for: .seconds(grace))
-            } catch {
-                return
-            }
-            await self?.clearDemarcationRouting()
-        }
-
-        // Run dedup + prune on the just-closed session — same close-path
-        // sequencing as `stop()`, `pause()`, sleep-rollover (U6), and
-        // device-change-rollover (U7).
-        await dedupAndMaybePrune(sessionId: closing.id, waitForFinals: true)
-
+        // A title can be prepared now. Never delete an apparently empty
+        // session while either recognizer may still deliver its first final.
+        if hasFinals { onSessionClosed(closing.id, true) }
         return fresh
     }
 
-    /// A late final belongs to the old session if its audio preceded the
-    /// boundary. The first post-boundary final ends the grace period.
-    func routedSession(for capturedAt: Date, current: UUID) -> UUID {
-        guard let boundary = sessionBoundary else { return current }
-        if capturedAt < boundary.time { return boundary.previousSession }
-        clearDemarcationRouting()
-        return current
+    func waitForSplit() async {
+        while splitWaiters != nil {
+            await withCheckedContinuation { splitWaiters?.append($0) }
+        }
     }
 
-    func clearDemarcationRouting() {
-        sessionBoundary = nil
-        demarcationClearTask?.cancel()
-        demarcationClearTask = nil
+    func sessionForAudio(at capturedAt: Date) async -> UUID? {
+        await waitForSplit()
+        guard let session = currentSession else { return nil }
+        return routedSession(for: capturedAt, current: session.id)
+    }
+
+    /// A newer mic final proves nothing about older system audio (or vice
+    /// versa). Keep every boundary until this capture drains, even in silence.
+    func routedSession(for capturedAt: Date, current: UUID) -> UUID {
+        guard let last = sessionBoundaries.last, capturedAt < last.time else { return current }
+        return sessionBoundaries.first { capturedAt < $0.time }?.previousSession ?? current
+    }
+
+    func finishSplitSessions() async {
+        let completed = sessionBoundaries
+        sessionBoundaries.removeAll()
+        for boundary in completed {
+            await dedupAndMaybePrune(sessionId: boundary.previousSession)
+        }
     }
 
     /// Test-only read of `pendingDemarcate`. Used by cluster-4 tests to

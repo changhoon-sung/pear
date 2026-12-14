@@ -11,7 +11,6 @@ struct MaintainCommand: ParsableCommand {
     @Option var session: String?
     @Flag(help: "Delete closed sessions without text and their audio. Retain any current pause.")
     var pruneEmpty = false
-    @Flag(help: .hidden) var waitForFinals = false
 
     func run() throws {
         let url = dbPath.map { URL(fileURLWithPath: $0) } ?? DaemonPaths.databaseURL
@@ -20,11 +19,9 @@ struct MaintainCommand: ParsableCommand {
             guard let id = UUID(uuidString: value) else { throw ArchiveError.invalidSelection }
             return id
         }
-        let (wait, prune) = (waitForFinals, pruneEmpty)
+        let prune = pruneEmpty
         Task {
             do {
-                // Shift+N keeps a 10s window for finals routed to the previous session.
-                if wait { try await Task.sleep(for: .seconds(12)) }
                 let archive = AudioArchive(queue: try DatabaseConfiguration.makeQueue(at: url))
                 let stats = try await archive.maintain(session: id, pruneEmpty: prune)
                 print("Titled \(stats.titled) sessions. Removed \(stats.removed) empty sessions.")
@@ -37,13 +34,12 @@ struct MaintainCommand: ParsableCommand {
         dispatchMain()
     }
 
-    /// Run after capture has drained. Do not hold the owner's microphone
-    /// shutdown open for a model request or the manual-boundary grace period.
-    static func schedule(_ id: UUID, database: URL, waitForFinals: Bool) {
+    /// Before both inputs drain only title generation is safe.
+    static func schedule(_ id: UUID, database: URL, pruneEmpty: Bool) {
         let child = Process()
         child.executableURL = Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])
-        var args = ["maintain", "--db-path", database.path, "--session", id.uuidString, "--prune-empty"]
-        if waitForFinals { args.append("--wait-for-finals") }
+        var args = ["maintain", "--db-path", database.path, "--session", id.uuidString]
+        if pruneEmpty { args.append("--prune-empty") }
         child.arguments = args
         child.standardInput = FileHandle.nullDevice
         child.standardOutput = FileHandle.nullDevice

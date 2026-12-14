@@ -119,7 +119,7 @@ public actor EventBroadcaster: RecordingEngineDelegate, HealthPulseReporting {
                 source: segment.source.rawValue,
                 sessionId: segment.sessionId.uuidString,
                 sequenceNumber: segment.sequenceNumber,
-                startedAt: segment.startedAt.timeIntervalSince1970
+                startedAt: segment.capturedAt.timeIntervalSince1970
             ))
 
         case .statusChanged(let status):

@@ -88,7 +88,11 @@ On a completed session, `r` creates a local re-transcription. Uppercase `C` foll
 - **Finder exports** — Pear creates a mix under `~/Library/Caches/Pear/Recordings/` on demand. Copy it elsewhere to keep an independent file.
 - **Session details** — Pear requests a location once at session start. Apple Maps may use the network to resolve a place name. Pear saves the name without coordinates and generates a short title locally after the session ends.
 
-**Closing a session with no transcript automatically deletes its audio**, including when recognition failed. Sessions with text remain until you delete them. In the archive, press `D` and confirm with `y` to delete a session, its transcript versions, audio, and cached mix. External copies and text already shared with agents remain outside Pear's control.
+**Pear automatically deletes sessions without a transcript, including their audio.** A manual split keeps both recognizers running. Late speech goes to the session in which it was recorded. Pear defers deletion after a split until the capture pipelines finish, for example when you pause or quit.
+
+By default Pear keeps every session with text, regardless of duration. To discard short sessions, set `emptySessionMinDurationSeconds` in `~/Library/Application Support/Pear/settings.json` before starting Pear. A positive value deletes newly completed sessions shorter than that many seconds, **including their text and audio**. Zero disables this rule. It does not apply to interrupted sessions or previously archived recordings.
+
+In the archive, press `D` and confirm with `y` to delete a session, its transcript versions, audio, and cached mix. External copies and text already shared with agents remain outside Pear's control.
 
 ## Development
 

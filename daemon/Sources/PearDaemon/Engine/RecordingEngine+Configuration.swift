@@ -184,8 +184,12 @@ extension RecordingEngine {
     }
 
     func waitForSwitch() async {
-        if !switchingSources.isEmpty {
-            await withCheckedContinuation { switchWaiters.append($0) }
+        while !switchingSources.isEmpty || splitWaiters != nil {
+            if !switchingSources.isEmpty {
+                await withCheckedContinuation { switchWaiters.append($0) }
+            } else {
+                await waitForSplit()
+            }
         }
     }
 

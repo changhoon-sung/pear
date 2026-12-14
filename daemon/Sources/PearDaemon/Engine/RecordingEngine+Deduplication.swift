@@ -80,7 +80,7 @@ extension RecordingEngine {
     /// prune, possibly against a deleted session. Cancelling here is the
     /// cleanest way to avoid that wasted pass and the matching FK-check
     /// inside the dedup repo calls.
-    func dedupAndMaybePrune(sessionId: UUID, waitForFinals: Bool = false) async {
+    func dedupAndMaybePrune(sessionId: UUID) async {
         // 1. Cancel any in-flight debounced trigger for this session.
         pendingDedupTriggers[sessionId]?.cancel()
         pendingDedupTriggers[sessionId] = nil
@@ -102,9 +102,19 @@ extension RecordingEngine {
             await emitDuplicateMarkedEvents(sessionId: sessionId, pairs: outcome.markedPairs)
         }
 
-        // Pear checks for actual speech, never minimum length or duration.
-        // The older configurable thresholds below only apply without an archive.
-        onSessionClosed(sessionId, waitForFinals)
+        // Only evaluate the opt-in duration rule for the session being closed.
+        // A bulk maintenance pass must never apply it to historical recordings.
+        if let archive {
+            do {
+                if try await archive.removeShortSession(sessionId, minimum: emptySessionMinDurationSeconds) {
+                    return
+                }
+            } catch {
+                await emit(.error("Could not apply minimum recording duration: \(error)", isTransient: true))
+            }
+        }
+        onSessionClosed(sessionId, false)
+        guard archive == nil else { return }
 
         // Pruner is "disabled" sentinel: both thresholds at 0 means tests
         // (or a config that wants the pruner off) skip the delete entirely.

@@ -153,17 +153,17 @@ extension RecordingEngine {
         await input.tier.observe(speakerCount: distinct)
         let source = input.source
 
-        // Determine which session these segments belong to. During recording
-        // this is the live session; outside it (no active session) there is
-        // nothing to label.
+        // Manual splits keep the same audio clock and scheduler. A window can
+        // contain segments on either side of more than one session boundary.
+        await waitForSplit()
         guard let sessionId = currentSession?.id else { return }
-
-        // Bug 4: pull the freshest stored view rather than the in-memory
-        // snapshot so late-finalized segments covered by this window are seen.
-        let stored: [StoredSegment]
+        let ids = sessionBoundaries.map { $0.previousSession } + [sessionId]
+        var stored: [StoredSegment] = []
         do {
-            stored = try await repository.segments(for: sessionId)
-                .filter { $0.source == source }
+            for id in ids {
+                let segments = try await repository.segments(for: id)
+                stored.append(contentsOf: segments.filter { $0.source == source })
+            }
         } catch {
             await emit(.error(
                 "Failed to load segments for diarization merge: \(error.localizedDescription)",

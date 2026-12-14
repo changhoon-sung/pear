@@ -96,7 +96,7 @@ public struct PearSettings: Codable, Sendable {
     /// Legacy prune setting. Ignored when recording to the personal archive.
     public var emptySessionMinChars: Int
 
-    /// Legacy duration limit. Short recordings are retained.
+    /// Minimum duration for newly completed recordings, in seconds. Zero disables it.
     public var emptySessionMinDurationSeconds: Double
 
     /// How often, in seconds, the engine re-attempts a full rebuild while

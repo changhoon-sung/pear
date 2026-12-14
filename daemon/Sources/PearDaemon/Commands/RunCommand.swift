@@ -127,10 +127,10 @@ struct RunCommand: ParsableCommand {
                     },
                     dedupCoordinator: dedupCoordinator,
                     dedupTriggerDebounce: .seconds(settings.dedupTriggerDebounceSeconds),
-                    // Archive maintenance removes only closed sessions without text.
+                    emptySessionMinDurationSeconds: settings.emptySessionMinDurationSeconds,
                     archive: archive,
-                    onSessionClosed: { id, wait in
-                        MaintainCommand.schedule(id, database: dbURL, waitForFinals: wait)
+                    onSessionClosed: { id, pendingFinals in
+                        MaintainCommand.schedule(id, database: dbURL, pruneEmpty: !pendingFinals)
                     },
                     // #62: real Layer-A availability gate (hardware + ASR asset).
                     // Tests default to the permissive `ReadyTranscriptionModelGate`.

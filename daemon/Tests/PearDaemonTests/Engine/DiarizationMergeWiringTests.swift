@@ -368,3 +368,26 @@ struct MonoSamplesDownmixTests {
         #expect(RecordingEngine.monoSamples(buffer).isEmpty)
     }
 }
+
+extension DiarizationMergeWiringTests {
+    @Test func windowSpanningManualBoundaryLabelsBothSessions() async throws {
+        let (engine, repo) = await makeEngine()
+        let first = try await engine.start()
+        let second = try await engine.demarcate()
+        let old = storedSegment(sessionId: first.id, sequenceNumber: 1, source: .microphone,
+                                audioStart: 0, audioEnd: 1)
+        let new = storedSegment(sessionId: second.id, sequenceNumber: 1, source: .microphone,
+                                audioStart: 2, audioEnd: 3)
+        try await repo.saveSegment(old)
+        try await repo.saveSegment(new)
+        let a = SpeakerID()
+        let b = SpeakerID()
+        await engine.applyDiarizationResult(window(from: 0, to: 4, [
+            LabeledSegment(startTime: 0, endTime: 1, speaker: a),
+            LabeledSegment(startTime: 2, endTime: 3, speaker: b)
+        ]), isMic: true)
+        #expect(try await repo.segments(for: first.id).first?.speakerId == a.raw)
+        #expect(try await repo.segments(for: second.id).first?.speakerId == b.raw)
+        await engine.stop()
+    }
+}

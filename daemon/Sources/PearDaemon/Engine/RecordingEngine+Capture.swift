@@ -132,6 +132,7 @@ extension RecordingEngine {
         systemRecognizerTask = nil
         micRecognizerHandle = nil
         sysRecognizerHandle = nil
+        await finishSplitSessions()
     }
 
     // Stop finishes the source stream. Drain its PCM tail before releasing
@@ -168,6 +169,7 @@ extension RecordingEngine {
 
         levelThrottleTask?.cancel()
         levelThrottleTask = nil
+        await finishSplitSessions()
     }
 
     func attach(_ recognizer: SpeechRecognizerHandle, to source: AudioSourceType,

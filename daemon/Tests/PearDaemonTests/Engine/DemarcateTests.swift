@@ -183,3 +183,74 @@ struct DemarcateTests {
         #expect(original?.status == .active)
     }
 }
+
+extension DemarcateTests {
+    @Test @MainActor func lateFinalsSurviveNewSpeechAndRepeatedBoundaries() async throws {
+        let (engine, repo, _, _, _) = await makeEngine()
+        let first = try await engine.start(systemAudio: true)
+        let beforeFirst = Date().addingTimeInterval(-60)
+        let second = try await engine.demarcate()
+        let between = Date()
+        try await Task.sleep(for: .milliseconds(5))
+        let third = try await engine.demarcate()
+
+        for (text, source, captured) in [
+            ("third", AudioSourceType.microphone, Date()),
+            ("second", .systemAudio, between),
+            ("first", .microphone, beforeFirst)
+        ] {
+            await engine.handleRecognizerResult(
+                RecognizerResult(text: text, isFinal: true, timestamp: captured, source: source), offset: 0)
+        }
+        #expect(await engine.segmentCount == 1)
+        await engine.stop()
+        for (session,text) in [(first,"first"), (second,"second"), (third,"third")] {
+            let segments = try await repo.segments(for: session.id)
+            #expect(segments.map(\.text) == [text])
+        }
+    }
+
+    @Test @MainActor func pauseRoutesTheLastFinalBeforeClosing() async throws {
+        let (engine, repo, _, recognizers, _) = await makeEngine()
+        let first = try await engine.start()
+        recognizers.micHandle.finalOnStop = RecognizerResult(
+            text: "last words", isFinal: true, timestamp: Date().addingTimeInterval(-1))
+        let second = try await engine.demarcate()
+        try await engine.pause()
+        #expect(try await repo.segments(for: first.id).count == 1)
+        #expect(try await repo.segments(for: second.id).isEmpty)
+        await engine.stop()
+    }
+}
+
+extension DemarcateTests {
+    @Test @MainActor func delayedAudioTimestampAndArchiveAgreeAcrossSplit() async throws {
+        let db = try DatabaseConfiguration.makeInMemoryQueue()
+        let repo = SQLiteTranscriptRepository(dbQueue: db)
+        let (stream, notices) = AsyncStream<(UUID, Bool)>.makeStream()
+        let boundary = Date().addingTimeInterval(5)
+        let engine = RecordingEngine(repository: repo, permissionService: MockPermissionService(),
+            audioSourceFactory: MockAudioSourceFactory(), speechRecognizerFactory: MockSpeechRecognizerFactory(),
+            now: { boundary }, archive: AudioArchive(queue: db),
+            onSessionClosed: { id, pending in notices.yield((id, pending)) })
+        let first = try await engine.start(systemAudio: true)
+        let second = try await engine.demarcate()
+        let after = RecognizerResult(text: "new mic", isFinal: true,
+                                     timestamp: boundary.addingTimeInterval(2), source: .microphone, audioStartSeconds: 6)
+        let late = RecognizerResult(text: "old system", isFinal: true,
+                                    timestamp: boundary.addingTimeInterval(30), source: .systemAudio, audioStartSeconds: 0)
+        await engine.handleRecognizerResult(after, offset: 0)
+        await engine.handleRecognizerResult(late, offset: 0)
+        let old = try #require(try await repo.segments(for: first.id).first)
+        #expect(old.text == "old system")
+        #expect(await engine.sessionForAudio(at: old.capturedAt) == first.id)
+        #expect(await engine.sessionForAudio(at: boundary) == second.id)
+        #expect(try await repo.segments(for: second.id).map(\.text) == ["new mic"])
+        await engine.stop()
+        notices.finish()
+        var eligible: [UUID] = []
+        for await (id, pending) in stream where !pending { eligible.append(id) }
+        #expect(eligible == [first.id, second.id])
+        #expect(await engine.sessionBoundaries.isEmpty)
+    }
+}
