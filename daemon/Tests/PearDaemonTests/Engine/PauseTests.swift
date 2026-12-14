@@ -37,7 +37,6 @@ struct PauseTests {
             backoffSleep: { _ in },
             emptySessionMinChars: 0,
             emptySessionMinDurationSeconds: 0,
-            retentionDays: 0,
             pauseTimer: pauseTimer
         )
         return (engine, repo, af, rf, del)
@@ -399,8 +398,7 @@ struct PauseTests {
                 try await Task.sleep(for: .seconds(60))
             },
             emptySessionMinChars: 0,
-            emptySessionMinDurationSeconds: 0,
-            retentionDays: 0
+            emptySessionMinDurationSeconds: 0
         )
 
         _ = try await engine.start()

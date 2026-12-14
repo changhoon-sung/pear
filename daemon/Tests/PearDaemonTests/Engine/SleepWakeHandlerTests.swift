@@ -114,7 +114,6 @@ struct SleepWakeHandlerTests {
             now: { Date() },
             emptySessionMinChars: 0,
             emptySessionMinDurationSeconds: 0,
-            retentionDays: 0,
             reArmIdleOnWake: reArmIdleOnWake
         )
         return (engine, actualRepo, af, recognizerFactory, del, powerAssertion)
@@ -363,8 +362,7 @@ struct SleepWakeHandlerTests {
             // U12 disabled — this test asserts the rollover keeps the
             // original session as `interrupted` for inspection.
             emptySessionMinChars: 0,
-            emptySessionMinDurationSeconds: 0,
-            retentionDays: 0
+            emptySessionMinDurationSeconds: 0
         )
 
         let originalSession = try await engine.start()
@@ -443,8 +441,7 @@ struct SleepWakeHandlerTests {
             // what is under test.
             now: clock,
             emptySessionMinChars: 0,
-            emptySessionMinDurationSeconds: 0,
-            retentionDays: 0
+            emptySessionMinDurationSeconds: 0
         )
 
         let session = try await engine.start()

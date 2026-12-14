@@ -36,7 +36,6 @@ struct DeviceSelectionTests {
             backoffSleep: { _ in /* no wait */ },
             emptySessionMinChars: 0,
             emptySessionMinDurationSeconds: 0,
-            retentionDays: 0,
             deviceEnumerator: enumerator,
             micSilenceWarnAfter: micSilenceWarnAfter
         )

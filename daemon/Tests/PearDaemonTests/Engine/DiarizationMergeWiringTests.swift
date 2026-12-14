@@ -21,8 +21,7 @@ struct DiarizationMergeWiringTests {
             speechRecognizerFactory: MockSpeechRecognizerFactory(),
             delegate: MockRecordingEngineDelegate(),
             emptySessionMinChars: 0,
-            emptySessionMinDurationSeconds: 0,
-            retentionDays: 0
+            emptySessionMinDurationSeconds: 0
         )
         return (engine, repo)
     }
@@ -206,8 +205,7 @@ struct AudioEndNullInvariantTests {
             speechRecognizerFactory: rf,
             delegate: MockRecordingEngineDelegate(),
             emptySessionMinChars: 0,
-            emptySessionMinDurationSeconds: 0,
-            retentionDays: 0
+            emptySessionMinDurationSeconds: 0
         )
         return (engine, repo)
     }

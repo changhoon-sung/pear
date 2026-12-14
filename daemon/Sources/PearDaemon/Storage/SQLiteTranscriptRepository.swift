@@ -448,7 +448,7 @@ public actor SQLiteTranscriptRepository: TranscriptRepository {
         }
     }
 
-    // MARK: - U12 Empty-Session Prune + Retention
+    // MARK: - Empty-session pruning
 
     public func maybeDeleteIfEmpty(
         sessionId: UUID,
@@ -574,33 +574,6 @@ public actor SQLiteTranscriptRepository: TranscriptRepository {
                 """,
                 arguments: [sessionId.uuidString]
             )
-        }
-    }
-
-    @discardableResult
-    public func applyRetentionPolicy(retentionDays: Int) async throws -> Int {
-        guard retentionDays > 0 else { return 0 }
-        let cutoff = Date().timeIntervalSince1970 - Double(retentionDays) * 86_400.0
-        return try await dbQueue.write { db in
-            // SELECT first so we can return the count of deleted rows.
-            // FK cascade handles segments/summaries/topics.
-            let ids = try String.fetchAll(
-                db,
-                sql: """
-                    SELECT id FROM sessions
-                    WHERE endedAt IS NOT NULL AND endedAt < ?
-                """,
-                arguments: [cutoff]
-            )
-            guard !ids.isEmpty else { return 0 }
-            try db.execute(
-                sql: """
-                    DELETE FROM sessions
-                    WHERE endedAt IS NOT NULL AND endedAt < ?
-                """,
-                arguments: [cutoff]
-            )
-            return ids.count
         }
     }
 }

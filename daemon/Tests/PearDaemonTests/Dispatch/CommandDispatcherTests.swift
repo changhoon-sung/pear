@@ -352,8 +352,7 @@ struct CommandDispatcherTests {
             delegate: del,
             backoffSleep: { _ in try await Task.sleep(for: .seconds(60)) },
             emptySessionMinChars: 0,
-            emptySessionMinDurationSeconds: 0,
-            retentionDays: 0
+            emptySessionMinDurationSeconds: 0
         )
         let broadcaster = EventBroadcaster()
         let dispatcher = CommandDispatcher(engine: engine, broadcaster: broadcaster)

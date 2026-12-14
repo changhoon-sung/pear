@@ -43,8 +43,7 @@ struct DeviceChangeHandlerTests {
             healThresholdSeconds: 30,
             now: { Date() },
             emptySessionMinChars: 0,
-            emptySessionMinDurationSeconds: 0,
-            retentionDays: 0
+            emptySessionMinDurationSeconds: 0
         )
         return (engine, repo, af, del)
     }

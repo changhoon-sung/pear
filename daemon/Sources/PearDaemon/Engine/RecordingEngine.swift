@@ -79,7 +79,7 @@ public actor RecordingEngine {
     private var lastDiarizationReadiness: ModelReadiness?
     private var delegate: (any RecordingEngineDelegate)?
 
-    // MARK: - U12 prune + retention thresholds
+    // MARK: - Empty-session thresholds
 
     /// Min non-duplicate text length below which a just-closed session is
     /// pruned. Resolved from `PearSettings.emptySessionMinChars`.
@@ -89,10 +89,6 @@ public actor RecordingEngine {
     /// Resolved from `PearSettings.emptySessionMinDurationSeconds`.
     private let emptySessionMinDurationSeconds: Double
 
-    /// Retention cap (days). Sessions older than this are cascade-deleted
-    /// at daemon-start (top of `recoverOrphansAndAutoStart`). 0 disables.
-    /// Resolved from `PearSettings.retentionDays`.
-    private let retentionDays: Int
     private let archive: AudioArchive?
     private let onSessionClosed: @Sendable (UUID, Bool) -> Void
     private var recognitionFeeds: [AudioSourceType: RecognitionFeed] = [:]
@@ -558,7 +554,6 @@ public actor RecordingEngine {
         dedupTriggerDebounce: Duration = .seconds(5),
         emptySessionMinChars: Int = 0,
         emptySessionMinDurationSeconds: Double = 0,
-        retentionDays: Int = 0,
         archive: AudioArchive? = nil,
         onSessionClosed: @escaping @Sendable (UUID, Bool) -> Void = { _, _ in },
         reArmIdleOnWake: Bool = false,
@@ -598,7 +593,6 @@ public actor RecordingEngine {
         self.emptySessionMinDurationSeconds = archive == nil ? emptySessionMinDurationSeconds : 0
         self.archive = archive
         self.onSessionClosed = onSessionClosed
-        self.retentionDays = archive == nil ? retentionDays : 0
         self.pauseTimer = pauseTimer ?? PauseTimer()
         self.deviceEnumerator = deviceEnumerator
         self.errorRecoveryInterval = errorRecoveryInterval
@@ -936,31 +930,6 @@ public actor RecordingEngine {
         sysBackoff = BackoffPolicy()
         // #42: a fresh daemon-start always begins unparked.
         sysParkedAwaitingDisplay = false
-
-        // Step 0: U12 retention guard. Cascade-delete sessions whose
-        // `endedAt` is older than the retention cap. Runs BEFORE the
-        // orphan sweep so old data is cleaned up first, leaving the
-        // sweep + prune to act only on recent rows. Best-effort: a
-        // failure here is logged transiently and we proceed — the
-        // sweep is more important to the daemon's health than the
-        // retention policy.
-        if retentionDays > 0 {
-            do {
-                let deleted = try await repository.applyRetentionPolicy(
-                    retentionDays: retentionDays
-                )
-                if deleted > 0 {
-                    await emit(.recovering(
-                        reason: "retention:purged=\(deleted) sessions older than \(retentionDays)d"
-                    ))
-                }
-            } catch {
-                await emit(.error(
-                    "Daemon-start: retention sweep failed: \(error.localizedDescription)",
-                    isTransient: true
-                ))
-            }
-        }
 
         // Step 1: orphan sweep first (independent of pause-state and
         // permissions). R9 — stranded `active` rows must be closed on

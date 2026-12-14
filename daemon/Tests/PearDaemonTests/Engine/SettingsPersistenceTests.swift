@@ -26,8 +26,7 @@ struct SettingsPersistenceTests {
             delegate: delegate,
             settingsStore: settingsStore,
             emptySessionMinChars: 0,
-            emptySessionMinDurationSeconds: 0,
-            retentionDays: 0
+            emptySessionMinDurationSeconds: 0
         )
         return (engine, delegate)
     }

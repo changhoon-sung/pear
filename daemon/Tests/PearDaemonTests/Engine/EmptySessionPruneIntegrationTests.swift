@@ -3,11 +3,6 @@ import Foundation
 import GRDB
 @testable import PearDaemon
 
-/// Engine-level integration tests for U12 (empty-session prune at close +
-/// 90-day retention guard at daemon start). The repository-layer tests
-/// live in `Storage/EmptySessionPruneTests.swift`; these exercise the
-/// engine's call-site wiring around `dedupAndMaybePrune(...)` and the
-/// retention sweep step-zero in `recoverOrphansAndAutoStart`.
 @Suite("Empty-Session Prune Integration (U12)")
 struct EmptySessionPruneIntegrationTests {
 
@@ -17,8 +12,7 @@ struct EmptySessionPruneIntegrationTests {
     private func makeEngine(
         repository: TranscriptRepository,
         emptySessionMinChars: Int = 20,
-        emptySessionMinDurationSeconds: Double = 3.0,
-        retentionDays: Int = 90
+        emptySessionMinDurationSeconds: Double = 3.0
     ) async -> RecordingEngine {
         let perms = MockPermissionService()
         let af = MockAudioSourceFactory()
@@ -30,8 +24,7 @@ struct EmptySessionPruneIntegrationTests {
             speechRecognizerFactory: rf,
             backoffSleep: { _ in /* no wait */ },
             emptySessionMinChars: emptySessionMinChars,
-            emptySessionMinDurationSeconds: emptySessionMinDurationSeconds,
-            retentionDays: retentionDays
+            emptySessionMinDurationSeconds: emptySessionMinDurationSeconds
         )
         return engine
     }
@@ -98,14 +91,8 @@ struct EmptySessionPruneIntegrationTests {
         #expect(after?.status == .completed)
     }
 
-    // MARK: - Retention guard at daemon start
-
-    @Test("recoverOrphansAndAutoStart applies retention before sweep")
-    func retentionAppliedBeforeSweep() async throws {
-        // Seed two sessions: one 100 days old (must be retention-deleted)
-        // and one 30 days old (must survive). Then run
-        // `recoverOrphansAndAutoStart` and verify the retention sweep
-        // fired before the orphan sweep.
+    @Test("Startup keeps completed sessions regardless of age")
+    func startupKeepsHistoricalSessions() async throws {
         let repo = MockTranscriptRepository()
 
         // 100 days old, completed
@@ -134,10 +121,7 @@ struct EmptySessionPruneIntegrationTests {
             status: .completed
         ))
 
-        let engine = await makeEngine(
-            repository: repo,
-            retentionDays: 90
-        )
+        let engine = await makeEngine(repository: repo)
 
         _ = try await engine.recoverOrphansAndAutoStart(
             locale: Locale(identifier: "en_US"),
@@ -146,8 +130,8 @@ struct EmptySessionPruneIntegrationTests {
 
         let oldAfter = try await repo.session(oldId)
         let recentAfter = try await repo.session(recentId)
-        #expect(oldAfter == nil, "Session past retention must be deleted")
-        #expect(recentAfter != nil, "Session within retention must survive")
+        #expect(oldAfter?.status == .completed)
+        #expect(recentAfter?.status == .completed)
 
         await engine.stop()
     }

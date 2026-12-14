@@ -13,6 +13,18 @@ import Foundation
 @Suite("PearSettings Defaults")
 struct PearSettingsTests {
 
+    @Test func oldRetentionLimitIsIgnoredButMinimumDurationSurvives() throws {
+        let json = """
+        {"retentionDays":1,"emptySessionMinDurationSeconds":5,"lastLocale":"en-US"}
+        """
+        let settings = try JSONDecoder().decode(PearSettings.self, from: Data(json.utf8))
+        let data = try JSONEncoder().encode(settings)
+        #expect(!String(decoding: data, as: UTF8.self).contains("retentionDays"))
+        let saved = try JSONDecoder().decode(PearSettings.self, from: data)
+        #expect(saved.emptySessionMinDurationSeconds == 5)
+        #expect(saved.lastLocale == "en-US")
+    }
+
     @Test func retiredProviderSettingsAreIgnored() throws {
         let json = """
         {"summarizationProvider":"retired","anthropicAPIKey":"dummy","topicExtractionMinSegments":3,
@@ -96,7 +108,7 @@ struct PearSettingsTests {
         // silently disable automatic recovery on upgrade).
         let json = """
         {"summarizationProvider":"local","anthropicModel":"m","lastSystemAudioEnabled":true,
-         "healGapSeconds":30,"retentionDays":0}
+         "healGapSeconds":30}
         """
         let decoded = try JSONDecoder().decode(PearSettings.self, from: Data(json.utf8))
         #expect(decoded.errorRecoveryIntervalSeconds == 60)

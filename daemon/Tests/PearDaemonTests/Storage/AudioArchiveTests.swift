@@ -8,7 +8,6 @@ struct AudioArchiveTests {
     @Test func archiveDefaults() throws {
         let settings = try JSONDecoder().decode(PearSettings.self, from: Data("{}".utf8))
         #expect(settings.lowLatencyTranscription)
-        #expect(settings.retentionDays == 0)
         #expect(settings.emptySessionMinDurationSeconds == 0)
         #expect(settings.emptySessionMinChars == 0)
     }

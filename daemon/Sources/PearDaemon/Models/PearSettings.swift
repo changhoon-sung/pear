@@ -99,9 +99,6 @@ public struct PearSettings: Codable, Sendable {
     /// Legacy duration limit. Short recordings are retained.
     public var emptySessionMinDurationSeconds: Double
 
-    /// Legacy retention limit. The independent daemon never expires recordings.
-    public var retentionDays: Int
-
     /// How often, in seconds, the engine re-attempts a full rebuild while
     /// it sits in the `error` state (#109). Maps to the always-on plan's
     /// `error_recovery_interval_secs` (camelCase here like every other
@@ -163,7 +160,6 @@ public struct PearSettings: Codable, Sendable {
         dedupTriggerDebounceSeconds: Double = 5.0,
         emptySessionMinChars: Int = 0,
         emptySessionMinDurationSeconds: Double = 0,
-        retentionDays: Int = 0,
         errorRecoveryIntervalSeconds: Int = 60,
         reArmIdleOnWake: Bool = false,
         healthPulseAutomaticEnabled: Bool = false,
@@ -182,7 +178,6 @@ public struct PearSettings: Codable, Sendable {
         self.dedupTriggerDebounceSeconds = dedupTriggerDebounceSeconds
         self.emptySessionMinChars = emptySessionMinChars
         self.emptySessionMinDurationSeconds = emptySessionMinDurationSeconds
-        self.retentionDays = retentionDays
         self.errorRecoveryIntervalSeconds = errorRecoveryIntervalSeconds
         self.reArmIdleOnWake = reArmIdleOnWake
         self.healthPulseAutomaticEnabled = healthPulseAutomaticEnabled
@@ -208,7 +203,6 @@ public struct PearSettings: Codable, Sendable {
         case dedupTriggerDebounceSeconds
         case emptySessionMinChars
         case emptySessionMinDurationSeconds
-        case retentionDays
         case errorRecoveryIntervalSeconds
         case reArmIdleOnWake
         case healthPulseAutomaticEnabled
@@ -232,7 +226,6 @@ public struct PearSettings: Codable, Sendable {
         self.dedupTriggerDebounceSeconds = try container.decodeIfPresent(Double.self, forKey: .dedupTriggerDebounceSeconds) ?? 5.0
         self.emptySessionMinChars = try container.decodeIfPresent(Int.self, forKey: .emptySessionMinChars) ?? 0
         self.emptySessionMinDurationSeconds = try container.decodeIfPresent(Double.self, forKey: .emptySessionMinDurationSeconds) ?? 0
-        self.retentionDays = try container.decodeIfPresent(Int.self, forKey: .retentionDays) ?? 0
         // Absent in a settings file written before #109's timer: default
         // on, so an upgraded install gets automatic recovery from `error`.
         self.errorRecoveryIntervalSeconds = try container.decodeIfPresent(Int.self, forKey: .errorRecoveryIntervalSeconds) ?? 60

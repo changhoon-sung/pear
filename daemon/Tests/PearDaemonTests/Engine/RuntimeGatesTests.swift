@@ -25,7 +25,6 @@ struct RuntimeGatesTests {
             delegate: delegate,
             emptySessionMinChars: 0,
             emptySessionMinDurationSeconds: 0,
-            retentionDays: 0,
             transcriptionGate: gate,
             micDiarizer: micDiarizer,
             sysDiarizer: sysDiarizer

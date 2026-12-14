@@ -131,7 +131,7 @@ struct RunCommand: ParsableCommand {
                     },
                     dedupCoordinator: dedupCoordinator,
                     dedupTriggerDebounce: .seconds(settings.dedupTriggerDebounceSeconds),
-                    // Never apply legacy expiry or empty-session settings to the archive.
+                    // Archive maintenance removes only closed sessions without text.
                     archive: archive,
                     onSessionClosed: { id, wait in
                         MaintainCommand.schedule(id, database: dbURL, waitForFinals: wait)

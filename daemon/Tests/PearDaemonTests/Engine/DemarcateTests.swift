@@ -34,8 +34,7 @@ struct DemarcateTests {
             delegate: del,
             backoffSleep: { _ in },
             emptySessionMinChars: 0,
-            emptySessionMinDurationSeconds: 0,
-            retentionDays: 0
+            emptySessionMinDurationSeconds: 0
         )
         return (engine, repo, af, rf, del)
     }

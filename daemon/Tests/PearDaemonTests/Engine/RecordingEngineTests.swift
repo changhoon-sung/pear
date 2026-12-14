@@ -39,8 +39,7 @@ struct RecordingEngineTests {
             speechRecognizerFactory: rf,
             delegate: del,
             emptySessionMinChars: 0,
-            emptySessionMinDurationSeconds: 0,
-            retentionDays: 0
+            emptySessionMinDurationSeconds: 0
         )
 
         return (engine, repo, perms, af, rf, del)
@@ -443,7 +442,7 @@ struct AudioBacklogSheddingTests {
          "healGapSeconds":30,"dedupOverlapSeconds":3,"dedupScoreThreshold":0.92,
          "dedupMicPeakThresholdDb":-25,"dedupTriggerDebounceSeconds":5,
          "emptySessionMinChars":20,"emptySessionMinDurationSeconds":3,
-         "topicExtractionMinSegments":3,"retentionDays":0}
+         "topicExtractionMinSegments":3}
         """
         let decoded = try JSONDecoder().decode(PearSettings.self, from: Data(json.utf8))
         #expect(decoded.audioBacklogCapSeconds == 0, "shedding must be opt-in")
@@ -490,7 +489,7 @@ struct AudioBacklogSheddingTests {
          "healGapSeconds":30,"dedupOverlapSeconds":3,"dedupScoreThreshold":0.92,
          "dedupMicPeakThresholdDb":-25,"dedupTriggerDebounceSeconds":5,
          "emptySessionMinChars":20,"emptySessionMinDurationSeconds":3,
-         "topicExtractionMinSegments":3,"retentionDays":0}
+         "topicExtractionMinSegments":3}
         """
         let decoded = try JSONDecoder().decode(PearSettings.self, from: Data(json.utf8))
         #expect(decoded.reArmIdleOnWake == false, "wake auto-resume must be opt-in")

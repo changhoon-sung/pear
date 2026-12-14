@@ -3,12 +3,6 @@ import Foundation
 import GRDB
 @testable import PearDaemon
 
-/// Tests for U12's `SQLiteTranscriptRepository.maybeDeleteIfEmpty(...)` and
-/// `applyRetentionPolicy(...)`.
-///
-/// These exercise the empty-session prune logic and the 90-day retention
-/// guard at the repository layer (no engine wiring). Engine-integration
-/// scenarios live in `Engine/EmptySessionPruneIntegrationTests.swift`.
 @Suite("Empty-Session Prune (U12)")
 struct EmptySessionPruneTests {
 
@@ -414,83 +408,5 @@ struct EmptySessionPruneTests {
             #expect(topics == 0)
             #expect(summaries == 0)
         }
-    }
-
-    // MARK: - Retention policy
-
-    @Test("Retention: sessions older than N days are cascade-deleted")
-    func retentionDeletesOldSessions() async throws {
-        let dbQueue = try DatabaseConfiguration.makeInMemoryQueue()
-        let repo = SQLiteTranscriptRepository(dbQueue: dbQueue)
-
-        let now = Date()
-        let oldStarted = now.addingTimeInterval(-100 * 86_400)  // 100 days ago
-        let oldEnded = oldStarted.addingTimeInterval(60)
-        let recentStarted = now.addingTimeInterval(-30 * 86_400)  // 30 days ago
-        let recentEnded = recentStarted.addingTimeInterval(60)
-
-        let oldId = try await insertClosedSession(
-            in: dbQueue, startedAt: oldStarted, endedAt: oldEnded
-        )
-        let recentId = try await insertClosedSession(
-            in: dbQueue, startedAt: recentStarted, endedAt: recentEnded
-        )
-
-        // Add a segment + topic to the old session so we can verify cascade.
-        _ = try await insertSegment(
-            in: dbQueue,
-            sessionId: oldId,
-            text: "old segment text long enough to count",
-            startedAt: oldStarted,
-            endedAt: oldStarted.addingTimeInterval(1),
-            sequenceNumber: 1
-        )
-        try await dbQueue.write { db in
-            try db.execute(sql: """
-                INSERT INTO topics (id, sessionId, title, summary, segmentRangeStart, segmentRangeEnd, createdAt)
-                VALUES ('t', ?, 'old', 'old', 1, 1, 0)
-                """, arguments: [oldId.uuidString])
-        }
-
-        let deletedCount = try await repo.applyRetentionPolicy(retentionDays: 90)
-        #expect(deletedCount == 1)
-        #expect(try await repo.session(oldId) == nil)
-        #expect(try await repo.session(recentId) != nil)
-        let remaining = try await dbQueue.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM topics") }
-        #expect(remaining == 0)
-        #expect(try await repo.segments(for: oldId).isEmpty)
-    }
-
-    @Test("Retention: active sessions (endedAt IS NULL) are never deleted")
-    func retentionLeavesActiveSessions() async throws {
-        let dbQueue = try DatabaseConfiguration.makeInMemoryQueue()
-        let repo = SQLiteTranscriptRepository(dbQueue: dbQueue)
-
-        // Insert an "active" session that started 100 days ago — no
-        // endedAt, so retention should leave it alone (only completed
-        // sessions get pruned).
-        let activeId = try await insertActiveSession(
-            in: dbQueue, startedAt: Date().addingTimeInterval(-100 * 86_400)
-        )
-
-        let deletedCount = try await repo.applyRetentionPolicy(retentionDays: 90)
-        #expect(deletedCount == 0)
-        #expect(try await repo.session(activeId) != nil)
-    }
-
-    @Test("Retention: zero retention days disables sweep")
-    func retentionZeroDisables() async throws {
-        let dbQueue = try DatabaseConfiguration.makeInMemoryQueue()
-        let repo = SQLiteTranscriptRepository(dbQueue: dbQueue)
-
-        let oldId = try await insertClosedSession(
-            in: dbQueue,
-            startedAt: Date().addingTimeInterval(-100 * 86_400),
-            endedAt: Date().addingTimeInterval(-100 * 86_400 + 60)
-        )
-
-        let deletedCount = try await repo.applyRetentionPolicy(retentionDays: 0)
-        #expect(deletedCount == 0)
-        #expect(try await repo.session(oldId) != nil)
     }
 }

@@ -233,7 +233,7 @@ public protocol TranscriptRepository: Sendable {
     /// that leaves all other columns intact. Passing `nil` clears the label.
     func updateSpeaker(segmentId: UUID, speakerId: UUID?) async throws
 
-    // MARK: - U12 Empty-Session Prune + Retention
+    // MARK: - Empty-session pruning
 
     /// Delete `sessionId` if it meets any "empty" criterion. Safe to call
     /// on any closed session (`status != 'active'`). Operates as a single
@@ -261,17 +261,6 @@ public protocol TranscriptRepository: Sendable {
         minChars: Int,
         minDurationSeconds: Double
     ) async throws -> Bool
-
-    /// Delete every session whose `endedAt` is older than
-    /// `now - retentionDays * 86400`. Cascade-deletes segments, summaries,
-    /// and topics via FK. Sessions with `endedAt IS NULL` (still active)
-    /// are never touched. Returns the number of sessions deleted.
-    ///
-    /// Called at daemon start (top of `recoverOrphansAndAutoStart`)
-    /// before the orphan sweep so old data is cleaned up before the
-    /// fresh session opens. Disk-growth hedge per U12.
-    @discardableResult
-    func applyRetentionPolicy(retentionDays: Int) async throws -> Int
 
     // MARK: - Pause state (U10)
 

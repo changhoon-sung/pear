@@ -380,7 +380,7 @@ actor MockTranscriptRepository: TranscriptRepository {
         }
     }
 
-    // MARK: - U12 Empty-Session Prune + Retention
+    // MARK: - Empty-session pruning
 
     func maybeDeleteIfEmpty(
         sessionId: UUID,
@@ -443,20 +443,6 @@ actor MockTranscriptRepository: TranscriptRepository {
         sessions[sessionId] = session
     }
 
-    @discardableResult
-    func applyRetentionPolicy(retentionDays: Int) async throws -> Int {
-        guard retentionDays > 0 else { return 0 }
-        let cutoff = Date().addingTimeInterval(-Double(retentionDays) * 86_400.0)
-        let toDelete = sessions.filter { _, s in
-            guard let endedAt = s.endedAt else { return false }
-            return endedAt < cutoff
-        }.map(\.key)
-        for id in toDelete {
-            sessions.removeValue(forKey: id)
-            segments.removeValue(forKey: id)
-        }
-        return toDelete.count
-    }
 
     // MARK: - Test Helpers
 

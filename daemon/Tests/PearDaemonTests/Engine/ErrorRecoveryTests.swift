@@ -62,7 +62,6 @@ struct ErrorRecoveryTests {
             now: { clock.now },
             emptySessionMinChars: 0,
             emptySessionMinDurationSeconds: 0,
-            retentionDays: 0,
             errorRecoveryInterval: interval,
             errorRecoverySleep: sleeper.sleep
         )

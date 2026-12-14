@@ -44,8 +44,7 @@ struct AutoStartTests {
             speechRecognizerFactory: rf,
             delegate: del,
             emptySessionMinChars: 0,
-            emptySessionMinDurationSeconds: 0,
-            retentionDays: 0
+            emptySessionMinDurationSeconds: 0
         )
 
         return (engine, repo, perms, af, rf, del)
