@@ -4,12 +4,12 @@
 import PackageDescription
 
 let package = Package(
-    name: "StenoDaemon",
+    name: "PearDaemon",
     platforms: [
         .macOS(.v26)
     ],
     products: [
-        .executable(name: "pear-daemon", targets: ["StenoDaemon"])
+        .executable(name: "pear-daemon", targets: ["PearDaemon"])
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.3.0"),
@@ -18,21 +18,21 @@ let package = Package(
     ],
     targets: [
         .executableTarget(
-            name: "StenoDaemon",
+            name: "PearDaemon",
             dependencies: [
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
                 .product(name: "GRDB", package: "GRDB.swift"),
                 .product(name: "FluidAudio", package: "FluidAudio")
             ],
-            path: "Sources/StenoDaemon",
+            path: "Sources/PearDaemon",
             // Historical summaries remain readable. Ship no LLM provider.
             exclude: ["Services/AnthropicSummarizationService.swift",
                       "Services/FoundationModelSummarizationService.swift"]
         ),
         .testTarget(
-            name: "StenoDaemonTests",
-            dependencies: ["StenoDaemon"],
-            path: "Tests/StenoDaemonTests"
+            name: "PearDaemonTests",
+            dependencies: ["PearDaemon"],
+            path: "Tests/PearDaemonTests"
         )
     ]
 )

@@ -39,5 +39,4 @@ dist/
 
 # Claude Code local settings
 .claude/settings.local.json
-cmd/steno/steno
-cmd/steno/pear
+cmd/pear/pear

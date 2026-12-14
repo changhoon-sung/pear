@@ -1,6 +1,9 @@
 # Changes Directory
 
 This directory contains change documentation for each PR/feature.
+Older design notes use current Pear names for paths and commands.
+For the original upstream text, see the history at `7d180eb`.
+Follow the [README](../README.md) for current behavior and installation.
 
 ## File Naming
 

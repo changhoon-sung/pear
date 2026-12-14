@@ -7,7 +7,7 @@
 
 ## What We're Building
 
-Shift Steno from a manual start/stop recorder to an **always-on capture daemon** that:
+Shift Pear from a manual start/stop recorder to an **always-on capture daemon** that:
 
 - Records continuously by strong default, with a clearly visible pause affordance for privacy
 - Self-heals across sleep/wake, lid open/close, login, daemon crash, and audio-device changes — without user intervention and without losing data beyond a small bounded recovery window
@@ -164,7 +164,7 @@ These were not asked explicitly but are needed to write the plan. Calling them o
 
 1. **Battery / thermal**: continuous mic + ScreenCaptureKit + SpeechAnalyzer is non-trivial. Need to measure baseline draw on a real workday before declaring success.
 2. **Disk growth**: even with empty-session pruning, an always-on workday produces meaningfully more rows. Worth a back-of-envelope ("100 segments/hour × 10 hours/day × 365 days = ~365k rows/year") and a retention policy decision *before* shipping (prompt: should there be auto-deletion past N days, or is "keep forever, query rarely" fine?).
-3. **Dedup false positives**: the safest threshold is conservative (high-confidence matches only). The risk is that "we're talking and Steno didn't dedup" makes the feature look broken. Acceptable trade because the user prioritized "never lose data" over aggressive dedup.
+3. **Dedup false positives**: the safest threshold is conservative (high-confidence matches only). The risk is that "we're talking and Pear didn't dedup" makes the feature look broken. Acceptable trade because the user prioritized "never lose data" over aggressive dedup.
 4. **Sleep-wake on macOS 26**: SpeechAnalyzer's behavior across sleep is not documented in detail. May require empirical work to find the right teardown/restart sequence. Plan should include a discovery spike.
 5. **SCStream contention**: if another app starts capturing system audio (a screen recorder, a meeting client), our SCStream may fail. Backoff handles transient cases but a persistently contended SCStream may need a graceful "system audio temporarily unavailable" state rather than indefinite retry.
 6. **Spacebar collision**: spacebar is currently the only recording action and users may have muscle memory for "tap space when I want to record." The new meaning ("close this session, open the next") is a meaningful UX change. Worth a one-time first-launch hint in the TUI.

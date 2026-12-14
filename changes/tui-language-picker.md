@@ -6,7 +6,7 @@ The picker uses the existing reconfigure command with an explicit locale and the
 
 Both the TUI and daemon refuse to reconfigure paused recording. Selecting a language therefore cannot resume an indefinite pause. `q`, Ctrl-C, terminal closure, and TUI crash retain the existing owner-bound daemon shutdown behavior.
 
-Version: 0.5.2-tui.2. No new dependencies. `STENO_SETTINGS_PATH` isolates test/development settings from personal configuration, and settings writes are atomic.
+Version: 0.5.2-tui.2. No new dependencies. `PEAR_SETTINGS_PATH` isolates test/development settings from personal configuration, and settings writes are atomic.
 
 Validation on macOS 27 / Xcode 27:
 

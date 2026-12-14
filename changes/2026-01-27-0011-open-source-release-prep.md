@@ -2,14 +2,14 @@
 
 ## Why
 
-Steno targets the macOS 26 SpeechAnalyzer API, which requires Swift 6.2+.
+Pear targets the macOS 26 SpeechAnalyzer API, which requires Swift 6.2+.
 GitHub Actions runners didn't have that yet (and wouldn't for months), so a
 naive `swift build && swift test` on CI was guaranteed to fail on every
 push. We still wanted PR-level CI signal before opening the repo to the
 public, so we needed a workflow that could distinguish "tests genuinely
 broken" from "GitHub's toolchain just isn't there yet."
 
-The project already had a `[steno-tests-passed: N tests in Xs]` attestation
+The project already had a `[pear-tests-passed: N tests in Xs]` attestation
 convention enforced by the pre-push hook. CI just needed to learn to trust
 it when the runner couldn't run the tests itself.
 
@@ -22,7 +22,7 @@ code or tests changed; this PR is workflow-only despite the broader
 ### Job 1 — `check-attestation`
 
 Runs on `ubuntu-latest`. Greps the commit message (or, for `pull_request`
-events, the PR head commit) for `[steno-tests-passed:`. Exports
+events, the PR head commit) for `[pear-tests-passed:`. Exports
 `has_attestation=true|false` as a job output. No build tools required —
 this is just a string match against the commit subject/body.
 
@@ -78,7 +78,7 @@ consolidated check.
   PR #5's own CI run exercised the attestation-fallback path because
   GitHub's Swift was still pre-6.2.
 
-[steno-tests-passed: 25 tests in 0.2s]
+[pear-tests-passed: 25 tests in 0.2s]
 
 ## What's Next
 

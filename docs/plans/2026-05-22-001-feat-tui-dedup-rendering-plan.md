@@ -59,29 +59,29 @@ Carried from origin (`docs/brainstorms/2026-05-22-tui-dedup-rendering-brainstorm
 ### Relevant Code and Patterns
 
 **Daemon (Swift):**
-- `daemon/Sources/StenoDaemon/Services/DedupCoordinator.swift` — `markDuplicate` is the emission hook (called in `runPass`'s per-segment loop).
-- `daemon/Sources/StenoDaemon/Engine/RecordingEngineDelegate.swift` — `EngineEvent` enum; this is where the new case lands.
-- `daemon/Sources/StenoDaemon/Engine/RecordingEngine.swift` — owns the only delegate pipe (`emit(_ event: EngineEvent)`); receives the coordinator's callback during init.
-- `daemon/Sources/StenoDaemon/Dispatch/EventBroadcaster.swift` — `EventType` enum + `mapEvent` switch; canonical wire-surface registration.
-- `daemon/Sources/StenoDaemon/Socket/DaemonProtocol.swift` — `DaemonEvent` struct; extend with optional fields.
+- `daemon/Sources/PearDaemon/Services/DedupCoordinator.swift` — `markDuplicate` is the emission hook (called in `runPass`'s per-segment loop).
+- `daemon/Sources/PearDaemon/Engine/RecordingEngineDelegate.swift` — `EngineEvent` enum; this is where the new case lands.
+- `daemon/Sources/PearDaemon/Engine/RecordingEngine.swift` — owns the only delegate pipe (`emit(_ event: EngineEvent)`); receives the coordinator's callback during init.
+- `daemon/Sources/PearDaemon/Dispatch/EventBroadcaster.swift` — `EventType` enum + `mapEvent` switch; canonical wire-surface registration.
+- `daemon/Sources/PearDaemon/Socket/DaemonProtocol.swift` — `DaemonEvent` struct; extend with optional fields.
 - Precedent: the `pause_state` event (recently added in U10 of the always-on-recording epic) is the template — every touch point this plan changes was changed for pause_state too.
 
 **TUI (Go):**
-- `cmd/steno/internal/daemon/protocol.go` — `Event` struct (extend additively with new optional fields).
-- `cmd/steno/internal/app/model.go`:
+- `cmd/pear/internal/daemon/protocol.go` — `Event` struct (extend additively with new optional fields).
+- `cmd/pear/internal/app/model.go`:
   - `TranscriptEntry` definition (add duplicate fields here).
   - `handleEvent` switch (add `case "dedup":`).
   - `renderTranscriptPanel` per-entry loop (apply conditional styling; respect hide-mode).
   - `renderFooter` (add keybind hint matching the existing `e Errors` pattern).
-- `cmd/steno/internal/app/keymap.go` — central keybind constants; `d` is unbound.
-- `cmd/steno/internal/ui/styles.go` — central lipgloss styles; add `DuplicateStyle`.
+- `cmd/pear/internal/app/keymap.go` — central keybind constants; `d` is unbound.
+- `cmd/pear/internal/ui/styles.go` — central lipgloss styles; add `DuplicateStyle`.
 
 **Tests:**
-- `daemon/Tests/StenoDaemonTests/Services/DedupCoordinatorTests.swift` — coordinator unit tests.
-- `daemon/Tests/StenoDaemonTests/Dispatch/EventBroadcasterTests.swift` — mapping tests (`segmentEventMapped` is the template).
-- `daemon/Tests/StenoDaemonTests/Engine/PauseTests.swift` — engine-emit path test pattern.
-- `cmd/steno/internal/daemon/protocol_test.go` — wire-protocol roundtrip (`TestEventPauseState` is the template).
-- `cmd/steno/internal/app/model_test.go` — TUI handler tests (`TestPauseStateEventTransitionsToPaused` is the template).
+- `daemon/Tests/PearDaemonTests/Services/DedupCoordinatorTests.swift` — coordinator unit tests.
+- `daemon/Tests/PearDaemonTests/Dispatch/EventBroadcasterTests.swift` — mapping tests (`segmentEventMapped` is the template).
+- `daemon/Tests/PearDaemonTests/Engine/PauseTests.swift` — engine-emit path test pattern.
+- `cmd/pear/internal/daemon/protocol_test.go` — wire-protocol roundtrip (`TestEventPauseState` is the template).
+- `cmd/pear/internal/app/model_test.go` — TUI handler tests (`TestPauseStateEventTransitionsToPaused` is the template).
 
 ### Institutional Learnings
 
@@ -89,7 +89,7 @@ Carried from origin (`docs/brainstorms/2026-05-22-tui-dedup-rendering-brainstorm
 - Backward compatibility is free in NDJSON — older clients drop unknown events at the switch in `handleEvent`. AE4 already covers this; no version negotiation needed.
 - Centralize new lipgloss styles in `styles.go`, not inline at the render site (TUI change-doc convention).
 - Late-arrival event ordering is the default case for dedup (~5s debounce), not an edge case. Drop misses silently per AE2.
-- Project convention: every commit needs `[steno-tests-passed: X tests in Ys]` attestation; pre-push hook runs `make test`.
+- Project convention: every commit needs `[pear-tests-passed: X tests in Ys]` attestation; pre-push hook runs `make test`.
 
 ### External References
 
@@ -107,7 +107,7 @@ Carried from origin (`docs/brainstorms/2026-05-22-tui-dedup-rendering-brainstorm
 - **Match TUI entries by `SeqNum` alone.** `m.entries` is session-scoped (cleared on session change), so a `sessionId` check would be redundant. Add only `Duplicate bool` and `DuplicateOfSeq int` to `TranscriptEntry`. If a `dedup` event somehow arrives for a wrong session, the silently-drop-on-miss rule (R4 + AE2) makes it a no-op.
 - **JSON field names: `duplicateOfSequence` and `method`.** Matches AE1 in the brainstorm and Swift's default camelCase encoder. Lower-case JSON tags on the Go side mirror.
 - **No new bubbletea `Msg` type.** Wire events ride the existing `DaemonEventMsg` envelope and mutate the model synchronously in `handleEvent` (research confirmed via the `pause_state` precedent). `Msg` types are reserved for async `tea.Cmd` resolution (DB loads, etc.).
-- **Hide-mode is per-TUI-session, not persisted.** Trade-off: simpler code, no settings plumbing. If the user reopens steno, defaults to "show dimmed" again. Easy to change later.
+- **Hide-mode is per-TUI-session, not persisted.** Trade-off: simpler code, no settings plumbing. If the user reopens pear, defaults to "show dimmed" again. Easy to change later.
 - **TDD posture throughout.** Project CLAUDE.md mandates "every feature starts with a failing test." Each feature-bearing unit names its tests explicitly.
 
 ---
@@ -174,10 +174,10 @@ sequenceDiagram
 **Dependencies:** None.
 
 **Files:**
-- Modify: `daemon/Sources/StenoDaemon/Engine/RecordingEngineDelegate.swift` (add `EngineEvent.duplicateMarked` case carrying session ID, mic sequence, sys sequence, dedup method).
-- Modify: `daemon/Sources/StenoDaemon/Services/DedupCoordinator.swift` (add optional `onDuplicateMarked` callback property; invoke after `markDuplicate` succeeds inside the per-mic loop in `runPass`).
-- Modify: `daemon/Sources/StenoDaemon/Engine/RecordingEngine.swift` (in init, set `dedupCoordinator?.onDuplicateMarked` to a closure that calls `self.emit(.duplicateMarked(...))`).
-- Test: `daemon/Tests/StenoDaemonTests/Services/DedupCoordinatorTests.swift` (extend to assert the callback fires once per mark with correct args).
+- Modify: `daemon/Sources/PearDaemon/Engine/RecordingEngineDelegate.swift` (add `EngineEvent.duplicateMarked` case carrying session ID, mic sequence, sys sequence, dedup method).
+- Modify: `daemon/Sources/PearDaemon/Services/DedupCoordinator.swift` (add optional `onDuplicateMarked` callback property; invoke after `markDuplicate` succeeds inside the per-mic loop in `runPass`).
+- Modify: `daemon/Sources/PearDaemon/Engine/RecordingEngine.swift` (in init, set `dedupCoordinator?.onDuplicateMarked` to a closure that calls `self.emit(.duplicateMarked(...))`).
+- Test: `daemon/Tests/PearDaemonTests/Services/DedupCoordinatorTests.swift` (extend to assert the callback fires once per mark with correct args).
 
 **Approach:**
 - The callback is set once during engine construction and persists for the engine's lifetime. The coordinator's `runPass` invokes it inside its existing per-mic loop, after the `markDuplicate` await returns successfully.
@@ -211,9 +211,9 @@ sequenceDiagram
 **Dependencies:** U1.
 
 **Files:**
-- Modify: `daemon/Sources/StenoDaemon/Dispatch/EventBroadcaster.swift` (add `EventType.dedup` case; add a `mapEvent` switch arm producing the new `DaemonEvent`).
-- Modify: `daemon/Sources/StenoDaemon/Socket/DaemonProtocol.swift` (extend `DaemonEvent` with optional `duplicateOfSequence: Int?` and `method: String?` fields; existing `sessionId` and `sequenceNumber` carry the rest).
-- Test: `daemon/Tests/StenoDaemonTests/Dispatch/EventBroadcasterTests.swift` (extend to cover the new mapping; mirror `segmentEventMapped`).
+- Modify: `daemon/Sources/PearDaemon/Dispatch/EventBroadcaster.swift` (add `EventType.dedup` case; add a `mapEvent` switch arm producing the new `DaemonEvent`).
+- Modify: `daemon/Sources/PearDaemon/Socket/DaemonProtocol.swift` (extend `DaemonEvent` with optional `duplicateOfSequence: Int?` and `method: String?` fields; existing `sessionId` and `sequenceNumber` carry the rest).
+- Test: `daemon/Tests/PearDaemonTests/Dispatch/EventBroadcasterTests.swift` (extend to cover the new mapping; mirror `segmentEventMapped`).
 
 **Approach:**
 - The mic segment's sequence number goes into the existing `sequenceNumber` field. The sys segment's sequence number goes into the new `duplicateOfSequence` field.
@@ -245,8 +245,8 @@ sequenceDiagram
 **Dependencies:** U2.
 
 **Files:**
-- Modify: `cmd/steno/internal/daemon/protocol.go` (add `DuplicateOfSequence *int` and `Method string` with appropriate `json:"...,omitempty"` tags).
-- Test: `cmd/steno/internal/daemon/protocol_test.go` (add `TestEventDedup` paralleling `TestEventPauseState`).
+- Modify: `cmd/pear/internal/daemon/protocol.go` (add `DuplicateOfSequence *int` and `Method string` with appropriate `json:"...,omitempty"` tags).
+- Test: `cmd/pear/internal/daemon/protocol_test.go` (add `TestEventDedup` paralleling `TestEventPauseState`).
 
 **Approach:**
 - Field names mirror the Swift `DaemonEvent` JSON shape exactly: `duplicateOfSequence` and `method`. Pointer for the int to distinguish "absent" from "zero"; bare string for `method` (empty string == absent).
@@ -264,7 +264,7 @@ sequenceDiagram
 - Edge case: Missing optional fields (e.g., `method` absent) decodes without error, leaves `Method` empty.
 
 **Verification:**
-- `go test ./cmd/steno/internal/daemon/...` passes; manual byte-comparison shows JSON parity with the Swift `DaemonEvent` encoding.
+- `go test ./cmd/pear/internal/daemon/...` passes; manual byte-comparison shows JSON parity with the Swift `DaemonEvent` encoding.
 
 ---
 
@@ -277,11 +277,11 @@ sequenceDiagram
 **Dependencies:** U3.
 
 **Files:**
-- Modify: `cmd/steno/internal/app/model.go`:
+- Modify: `cmd/pear/internal/app/model.go`:
   - `TranscriptEntry` struct: add `Duplicate bool` and `DuplicateOfSeq int` fields.
   - `handleEvent`: add `case "dedup":` block immediately after the `pause_state` case; locates the matching entry in `m.entries` by `SeqNum`, sets `Duplicate=true` and `DuplicateOfSeq=ev.DuplicateOfSequence`.
   - A small helper (e.g., `markEntryDuplicate`) is fine if it keeps `handleEvent` readable, but is not required.
-- Test: `cmd/steno/internal/app/model_test.go` (add cases for mark-on-match and silent-drop-on-miss).
+- Test: `cmd/pear/internal/app/model_test.go` (add cases for mark-on-match and silent-drop-on-miss).
 
 **Approach:**
 - Match purely on `SeqNum`. `m.entries` is session-scoped — when a new session starts the slice is reset, so a dedup event for a prior session that races a session change is harmless (no match → silent drop).
@@ -301,7 +301,7 @@ sequenceDiagram
 - Integration: a `segment` event followed by a `dedup` event for the same seqNum results in a marked entry; the event order is preserved.
 
 **Verification:**
-- `go test ./cmd/steno/internal/app/...` passes; entry-state assertions match expectations.
+- `go test ./cmd/pear/internal/app/...` passes; entry-state assertions match expectations.
 
 ---
 
@@ -314,19 +314,19 @@ sequenceDiagram
 **Dependencies:** U4.
 
 **Files:**
-- Modify: `cmd/steno/internal/ui/styles.go` (add `DuplicateStyle` — gray foreground, `Strikethrough(true)`; mirror the style-declaration pattern used by existing styles like `DimStyle` or `HealMarkerStyle`).
-- Modify: `cmd/steno/internal/app/model.go` (`renderTranscriptPanel` per-entry loop): apply `DuplicateStyle` to timestamp, source label, and wrapped text lines for marked entries; append the `↪ dup of #N` suffix (rendered through the same style).
-- Test: `cmd/steno/internal/app/model_test.go` or a new `view_test.go` — assert that the rendered string for a marked entry contains the suffix and the expected ANSI styling cues, or use snapshot-style assertions on the View output if a precedent exists.
+- Modify: `cmd/pear/internal/ui/styles.go` (add `DuplicateStyle` — gray foreground, `Strikethrough(true)`; mirror the style-declaration pattern used by existing styles like `DimStyle` or `HealMarkerStyle`).
+- Modify: `cmd/pear/internal/app/model.go` (`renderTranscriptPanel` per-entry loop): apply `DuplicateStyle` to timestamp, source label, and wrapped text lines for marked entries; append the `↪ dup of #N` suffix (rendered through the same style).
+- Test: `cmd/pear/internal/app/model_test.go` or a new `view_test.go` — assert that the rendered string for a marked entry contains the suffix and the expected ANSI styling cues, or use snapshot-style assertions on the View output if a precedent exists.
 
 **Approach:**
 - The duplicate suffix is rendered inline after the entry's wrapped text; it does NOT push the entry onto a separate line.
 - Hide-mode behavior (`m.hideDuplicates == true`) is NOT implemented in this unit — U6 adds the toggle and the `continue` branch. This unit only adds the dim/strike visual treatment.
 - Style declaration goes alongside existing styles; the conditional render check goes inline in the per-entry loop (`if e.Duplicate { ... }`).
 
-**Execution note:** TDD where practical — if a view-rendering test pattern exists, follow it; if not, hand-verify with `make run-steno` against a session that has known marked entries and fall back to a unit test asserting the rendered string contains the expected substring + ANSI escape pattern.
+**Execution note:** TDD where practical — if a view-rendering test pattern exists, follow it; if not, hand-verify with `make run-pear` against a session that has known marked entries and fall back to a unit test asserting the rendered string contains the expected substring + ANSI escape pattern.
 
 **Patterns to follow:**
-- Existing style declarations in `cmd/steno/internal/ui/styles.go`.
+- Existing style declarations in `cmd/pear/internal/ui/styles.go`.
 - The `IsBoundary` branch in `renderTranscriptPanel` (around line 1825) as the precedent for conditional per-entry treatment.
 
 **Test scenarios:**
@@ -350,13 +350,13 @@ sequenceDiagram
 **Dependencies:** U5.
 
 **Files:**
-- Modify: `cmd/steno/internal/app/keymap.go` (add `KeyToggleDuplicates = "d"` constant).
-- Modify: `cmd/steno/internal/app/model.go`:
+- Modify: `cmd/pear/internal/app/keymap.go` (add `KeyToggleDuplicates = "d"` constant).
+- Modify: `cmd/pear/internal/app/model.go`:
   - Add `hideDuplicates bool` field on `Model`.
   - Add a key-handler branch (alongside the existing `KeyErrorHistory` block around line 1107+) that flips `hideDuplicates`.
   - In `renderTranscriptPanel`'s per-entry loop: when `hideDuplicates == true` and `e.Duplicate == true`, `continue` past the entry entirely.
   - In `renderFooter` (around line 1909): add a conditional hint mirroring the `"e Errors"` style — `"d Hide dups"` when `!hideDuplicates`, `"d Show dups"` when `hideDuplicates`.
-- Test: `cmd/steno/internal/app/model_test.go` (add toggle-behavior tests).
+- Test: `cmd/pear/internal/app/model_test.go` (add toggle-behavior tests).
 
 **Approach:**
 - `hideDuplicates` defaults to `false`. Not persisted across TUI restarts.
@@ -378,7 +378,7 @@ sequenceDiagram
 
 **Verification:**
 - Test suite passes; manual run-through confirms toggle behavior and footer hint.
-- `make test` passes (pre-push hook); commit message includes `[steno-tests-passed: X tests in Ys]`.
+- `make test` passes (pre-push hook); commit message includes `[pear-tests-passed: X tests in Ys]`.
 
 ---
 
@@ -388,7 +388,7 @@ sequenceDiagram
 - **Error propagation:** A failure in `onDuplicateMarked` (the closure) should be logged but not abort the dedup pass. The closure is `async` and runs on the engine actor; if it throws, the engine catches per existing event-emit error handling.
 - **State lifecycle risks:** `m.entries` is in-memory only; the new `Duplicate` flag dies with the TUI process. The persistent state (`duplicate_of` in SQLite) is unchanged and already correct.
 - **API surface parity:** MCP, markdown export, and topic expansion already filter `WHERE duplicate_of IS NULL` — no change needed on those surfaces.
-- **Integration coverage:** The end-to-end happy path (mic segment → dedup pass → wire event → TUI render) is worth one integration-style test, even if the existing test patterns are unit-per-layer. Consider adding a single test in either `cmd/steno/internal/app/live_test.go` or a new integration file that drives a real `Event` through `handleEvent` and asserts the rendered output.
+- **Integration coverage:** The end-to-end happy path (mic segment → dedup pass → wire event → TUI render) is worth one integration-style test, even if the existing test patterns are unit-per-layer. Consider adding a single test in either `cmd/pear/internal/app/live_test.go` or a new integration file that drives a real `Event` through `handleEvent` and asserts the rendered output.
 - **Unchanged invariants:** The existing `duplicate_of` write, the `dedup_method` column, the dedup cursor, and the post-merge DB filters are all unchanged. This plan adds a *signal* about those writes; it does not change the writes themselves.
 
 ---
@@ -417,5 +417,5 @@ sequenceDiagram
 
 - **Origin document:** [docs/brainstorms/2026-05-22-tui-dedup-rendering-brainstorm.md](docs/brainstorms/2026-05-22-tui-dedup-rendering-brainstorm.md)
 - **Sibling plan (dedup matcher):** docs/plans/2026-04-25-001-feat-always-on-recording-plan.md (U11 originally introduced `DedupCoordinator`)
-- **Pause-state precedent:** changes/ and `daemon/Tests/StenoDaemonTests/Engine/PauseTests.swift` for the engine-emit pattern; `cmd/steno/internal/daemon/protocol.go` and `protocol_test.go` for the wire-protocol mirroring.
-- **Pre-push convention:** `.githooks/pre-push` runs `make test`; commits need `[steno-tests-passed: X tests in Ys]` attestation.
+- **Pause-state precedent:** changes/ and `daemon/Tests/PearDaemonTests/Engine/PauseTests.swift` for the engine-emit pattern; `cmd/pear/internal/daemon/protocol.go` and `protocol_test.go` for the wire-protocol mirroring.
+- **Pre-push convention:** `.githooks/pre-push` runs `make test`; commits need `[pear-tests-passed: X tests in Ys]` attestation.

@@ -24,7 +24,7 @@ cannot legally carry:
   no opportunity for the process to log anything.
 
 We had inherited this entitlement from the monolithic
-`Steno.entitlements` file from the SwiftTUI days. It was never
+`Pear.entitlements` file from the SwiftTUI days. It was never
 actually required: **macOS 26 `SpeechAnalyzer` does not need
 `com.apple.developer.speech-recognition`.** The entitlement is only
 relevant to the legacy `SFSpeechRecognizer` API path, which the
@@ -54,8 +54,8 @@ Three coordinated changes.
  </dict>
 ```
 
-Applied to both `daemon/Resources/StenoDaemon.entitlements` (the
-daemon's signing input) and `Resources/Steno.entitlements` (the
+Applied to both `daemon/Resources/PearDaemon.entitlements` (the
+daemon's signing input) and `Resources/Pear.entitlements` (the
 legacy monolith's, still present at this point for the old TUI).
 
 ### 2. Make the codesign identity configurable, default to ad-hoc
@@ -120,9 +120,9 @@ Added to the build section:
   exit code 9 before. Daemon listens on the socket and shuts down
   cleanly on SIGTERM.
 - Daemon binary is verified to have only the three required keys
-  via `codesign -d --entitlements - bin/steno-daemon`
+  via `codesign -d --entitlements - bin/pear-daemon`
 
-[steno-tests-passed: 343 tests (169 daemon + 37 TUI + 137 legacy)]
+[pear-tests-passed: 343 tests (169 daemon + 37 TUI + 137 legacy)]
 
 ## What's Next
 
@@ -134,6 +134,6 @@ Added to the build section:
   actually starts feeding audio buffers — separate from the
   entitlement issue, but on the same critical path to working
   transcription.
-- Long-term: when we eventually bundle `steno-daemon` inside an app
+- Long-term: when we eventually bundle `pear-daemon` inside an app
   for distribution, we can reconsider Developer ID signing. Until
   then, ad-hoc is the only option that works.

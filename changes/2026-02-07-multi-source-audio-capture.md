@@ -2,11 +2,11 @@
 
 ## Why
 
-During video calls (Zoom, FaceTime, Google Meet), Steno could only transcribe *your* microphone. The other participants' audio — coming through system audio — was completely invisible. To get a full meeting transcript, you need both sides of the conversation.
+During video calls (Zoom, FaceTime, Google Meet), Pear could only transcribe *your* microphone. The other participants' audio — coming through system audio — was completely invisible. To get a full meeting transcript, you need both sides of the conversation.
 
 ## How
 
-Added a second audio capture pipeline that runs alongside the existing microphone path. When enabled, Steno runs **two independent SpeechAnalyzer instances** simultaneously — one for your mic ("You") and one for system audio ("Others").
+Added a second audio capture pipeline that runs alongside the existing microphone path. When enabled, Pear runs **two independent SpeechAnalyzer instances** simultaneously — one for your mic ("You") and one for system audio ("Others").
 
 ### Architecture
 
@@ -21,11 +21,11 @@ ViewState
 
 ### New Files
 
-- **`Sources/Steno/Audio/AudioSource.swift`** — Protocol defining the audio source contract: `start()` returns `(AsyncStream<AVAudioPCMBuffer>, AVAudioFormat)`, `stop()` cleans up
-- **`Sources/Steno/Audio/SystemAudioSource.swift`** — ScreenCaptureKit implementation that captures all system audio except Steno's own process
-- **`Tests/StenoTests/Audio/AudioSourceProtocolTests.swift`** — Protocol conformance tests
-- **`Tests/StenoTests/Audio/SystemAudioSourceTests.swift`** — Unit tests for error cases and properties
-- **`Tests/StenoTests/Mocks/MockAudioSource.swift`** — Testable mock for the AudioSource protocol
+- **`Sources/Pear/Audio/AudioSource.swift`** — Protocol defining the audio source contract: `start()` returns `(AsyncStream<AVAudioPCMBuffer>, AVAudioFormat)`, `stop()` cleans up
+- **`Sources/Pear/Audio/SystemAudioSource.swift`** — ScreenCaptureKit implementation that captures all system audio except Pear's own process
+- **`Tests/PearTests/Audio/AudioSourceProtocolTests.swift`** — Protocol conformance tests
+- **`Tests/PearTests/Audio/SystemAudioSourceTests.swift`** — Unit tests for error cases and properties
+- **`Tests/PearTests/Mocks/MockAudioSource.swift`** — Testable mock for the AudioSource protocol
 
 ### Modified Files
 

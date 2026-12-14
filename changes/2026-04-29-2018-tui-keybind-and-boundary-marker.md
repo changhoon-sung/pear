@@ -10,7 +10,7 @@ actually was:
 1. **The `a`/`A` keybind was a lie.** The handler only flipped a local
    `m.systemAudio` boolean and sent no daemon command. The daemon's
    capture configuration is set at startup from
-   `StenoSettings.lastSystemAudioEnabled` and isn't toggleable
+   `PearSettings.lastSystemAudioEnabled` and isn't toggleable
    mid-flight under the current protocol — so the displayed audio
    mode drifted from the actual capture state every time the user
    pressed `a`. Same shape as the `i`/`I` device-toggle keybind that
@@ -25,13 +25,13 @@ actually was:
 
 ## How
 
-Two small Go-side changes in `cmd/steno/internal/app/`:
+Two small Go-side changes in `cmd/pear/internal/app/`:
 
 **Drop the keybind.** Removed `case "a", "A"` from `handleKey`, dropped
 `KeyToggleSysAud` / `KeyToggleSysUp` from `keymap.go`, and documented
 the removal alongside the existing `i`/`I` rationale. Footer doesn't
 reference `a` so no footer change needed. Users who want a different
-system-audio mode edit `~/Library/Application Support/Steno/settings.json`
+system-audio mode edit `~/Library/Application Support/Pear/settings.json`
 and restart the daemon; a real `reconfigure` protocol command is left
 for a future PR.
 
@@ -69,9 +69,9 @@ The marker is purely visual: no DB row, no socket message, no event.
 
 ## Testing
 
-`[steno-tests-passed: 493 tests in 6.3s]`
+`[pear-tests-passed: 493 tests in 6.3s]`
 
-Four new TUI tests in `cmd/steno/internal/app/model_test.go`:
+Four new TUI tests in `cmd/pear/internal/app/model_test.go`:
 
 - `TestSystemAudioToggleKeybindRemoved` — mirrors the existing
   `TestDeviceToggleKeybindRemoved` for the `i`/`I` removal.

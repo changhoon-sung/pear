@@ -65,4 +65,4 @@ exactly as before — this change is purely additive to their world.
 Swift daemon suite not runnable in this Linux env (macOS 26 target); runs on
 CI's macOS runner. Go suite unaffected.
 
-[steno-tests-passed: audio-time round-trip tests authored for CI macOS runner; swift not runnable on linux, go ./... ok]
+[pear-tests-passed: audio-time round-trip tests authored for CI macOS runner; swift not runnable on linux, go ./... ok]

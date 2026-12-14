@@ -2,7 +2,7 @@
 
 ## Why
 
-Immediately after extracting the headless daemon in #11, `steno-daemon`
+Immediately after extracting the headless daemon in #11, `pear-daemon`
 crashed with `EXC_BREAKPOINT` (SIGTRAP) inside `Speech.framework` the
 moment `analyzer.start(inputSequence:)` was called. The monolith hadn't
 hit this — but the monolith ran inside an AppKit-style runtime that
@@ -27,7 +27,7 @@ The fix is two coordinated changes plus a hard rule in `CLAUDE.md`.
 
 ### 1. Keep the main RunLoop alive: `ParsableCommand` + `dispatchMain()`
 
-`StenoDaemon` and `RunCommand` switched from
+`PearDaemon` and `RunCommand` switched from
 `AsyncParsableCommand` to plain `ParsableCommand`. Synchronous `run()`
 launches all daemon setup inside a single `Task { ... }`, then falls
 through to `dispatchMain()` — which never returns. The main RunLoop
@@ -108,7 +108,7 @@ modern API.
   the framework's precondition can't be exercised from tests without
   a real microphone permission grant
 
-[steno-tests-passed: 169 tests in 0.7s]
+[pear-tests-passed: 169 tests in 0.7s]
 
 ## What's Next
 

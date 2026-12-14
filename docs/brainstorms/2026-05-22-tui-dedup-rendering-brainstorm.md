@@ -15,7 +15,7 @@ Add a `dedup` wire event so the daemon can tell the TUI when it has marked a mic
 
 `DedupCoordinator` has been running in the daemon since v0.3.0 (shipped as U11 of the always-on-recording epic, commit `30f74e9`). When a mic segment text-matches a time-overlapping system-audio segment and passes the `-25 dBFS` audio-level guard, it gets marked in SQLite as `duplicate_of` the canonical sys segment. Post-merge consumers — MCP queries, markdown exports, topic expansion — all filter `WHERE duplicate_of IS NULL` and present a clean transcript.
 
-The TUI does not. The live transcript timeline (`m.entries` in `cmd/steno/internal/app/model.go`) is an in-memory append driven by the `segment` NDJSON event. That event fires when the segment lands; the dedup pass runs on a ~5s debounce after that. The TUI never re-reads the segments table on the live path and never receives any follow-up signal that a row has been marked, so duplicates remain visible in the live scroll indefinitely.
+The TUI does not. The live transcript timeline (`m.entries` in `cmd/pear/internal/app/model.go`) is an in-memory append driven by the `segment` NDJSON event. That event fires when the segment lands; the dedup pass runs on a ~5s debounce after that. The TUI never re-reads the segments table on the live path and never receives any follow-up signal that a row has been marked, so duplicates remain visible in the live scroll indefinitely.
 
 The user-visible cost: the headline UI of the product looks broken for the most-watched scenario (recording a meeting with mic + system audio). The user concludes that dedup isn't working, when in fact every other surface in the app already has the right data. The matcher is correct; only the live render is uninformed.
 
@@ -61,13 +61,13 @@ The user-visible cost: the headline UI of the product looks broken for the most-
 - AE1. **Covers R1, R4, R5.** Given mic segment seq=17 finalizes and the daemon later marks it `duplicate_of` sys segment seq=12 with method `fuzzy`, when the daemon emits `{"event":"dedup","sessionId":"…","sequenceNumber":17,"duplicateOfSequence":12,"method":"fuzzy"}` and the TUI has entry seq=17 in `m.entries`, the entry is rendered dim + strikethrough with the suffix `↪ dup of #12`.
 - AE2. **Covers R4.** Given a `dedup` event arrives for `sequenceNumber=99` and no entry with that seqNum is currently in `m.entries`, the TUI takes no visible action and does not error.
 - AE3. **Covers R6.** Given the default "show dimmed" mode is active and three entries in the visible scroll are marked duplicates, when the user presses the toggle keybind, those three entries disappear from the timeline; a subsequent press restores them in dim + strikethrough.
-- AE4. **Covers R2.** Given a steno client built against a pre-`dedup`-event protocol version connects to a daemon that emits `dedup` events, the client ignores the unknown event type and continues processing other events normally.
+- AE4. **Covers R2.** Given a pear client built against a pre-`dedup`-event protocol version connects to a daemon that emits `dedup` events, the client ignores the unknown event type and continues processing other events normally.
 
 ---
 
 ## Success Criteria
 
-- Running steno with mic + system audio capturing the same source (e.g., recording while a video plays) shows the mic-side duplicate visibly de-emphasized within ~5-10 seconds of its arrival, with no manual action.
+- Running pear with mic + system audio capturing the same source (e.g., recording while a video plays) shows the mic-side duplicate visibly de-emphasized within ~5-10 seconds of its arrival, with no manual action.
 - The user can spot the rare cases where dedup mis-marks a real spoken utterance as a duplicate, and can switch to "hide all duplicates" with one key when noise tolerance drops.
 - A downstream agent or implementer reading this doc and `DedupCoordinator` can build the daemon + TUI changes without inventing scope — event shape, render treatment, default mode, and toggle behavior are all specified here.
 
@@ -96,9 +96,9 @@ The user-visible cost: the headline UI of the product looks broken for the most-
 
 ## Dependencies / Assumptions
 
-- `(sessionId, sequenceNumber)` is unique across all segments. Verified by the schema's `UNIQUE(sessionId, sequenceNumber)` constraint (see `cmd/steno/internal/db/testutil.go`).
+- `(sessionId, sequenceNumber)` is unique across all segments. Verified by the schema's `UNIQUE(sessionId, sequenceNumber)` constraint (see `cmd/pear/internal/db/testutil.go`).
 - Existing `DedupCoordinator` correctness is taken as given. Any matcher-quality concerns surface as a separate brainstorm.
-- The TUI's existing render path (`Model.View` in `cmd/steno/internal/app/model.go`) can carry per-entry styling decisions without architectural rework — confirmed by inspection: entries are styled inline, not via a precomputed list.
+- The TUI's existing render path (`Model.View` in `cmd/pear/internal/app/model.go`) can carry per-entry styling decisions without architectural rework — confirmed by inspection: entries are styled inline, not via a precomputed list.
 
 ---
 
@@ -111,6 +111,6 @@ The user-visible cost: the headline UI of the product looks broken for the most-
 ### Deferred to Planning
 
 - [Affects R6][Technical] Exact letter for the toggle keybind. `d` is a natural fit but the planner should audit current bindings (`p`, `space`, `?`, etc.) before locking it in.
-- [Affects R5][Technical] Exact rendering treatment — lipgloss `Strikethrough(true)` vs an inline strike character, dim color choice — left to the planner to harmonize with the existing `cmd/steno/internal/ui` palette.
+- [Affects R5][Technical] Exact rendering treatment — lipgloss `Strikethrough(true)` vs an inline strike character, dim color choice — left to the planner to harmonize with the existing `cmd/pear/internal/ui` palette.
 - [Affects R1][Technical] Final JSON field names on the `dedup` event (`duplicateOfSequence` vs `dupOfSeq` vs other). Examples in this doc are illustrative.
 - [Affects R3][Needs research] Whether `markDuplicate` should emit synchronously or via the broadcaster's existing event pipeline — depends on how `DedupCoordinator`'s actor model interacts with `EventBroadcaster`.

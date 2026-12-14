@@ -2,7 +2,7 @@
 
 ## Why
 
-Steno has shipped only as a terminal TUI. That excludes anyone who doesn't live
+Pear has shipped only as a terminal TUI. That excludes anyone who doesn't live
 in a terminal and makes the always-on recorder less glanceable than it should
 be. This adds a native SwiftUI app — a menu-bar resident with a main window —
 as a first-class alternative to the TUI, without forking the daemon.
@@ -13,20 +13,20 @@ Tracks epic #72; closes child #73.
 
 A new SwiftPM package at `app/` with two targets:
 
-- **StenoCore** (testable, no SwiftUI) — the wire protocol, NDJSON framing, an
+- **PearCore** (testable, no SwiftUI) — the wire protocol, NDJSON framing, an
   `NWConnection` Unix-socket client, the daemon launcher, a read-only SQLite
   reader, and the `@Observable` `AppModel` that folds the daemon's event stream
   into UI state.
-- **StenoApp** (SwiftUI) — `@main` window + `MenuBarExtra`, a small design
+- **PearApp** (SwiftUI) — `@main` window + `MenuBarExtra`, a small design
   system, and the views: status header, topics sidebar, transcript, transport.
 
-The app is a thin client of the existing `steno-daemon`. It speaks the same
+The app is a thin client of the existing `pear-daemon`. It speaks the same
 NDJSON socket protocol (`subscribe`, `status`, `devices`, `pause`/`resume`,
-`demarcate`, `reconfigure`) and reads the same `steno.sqlite` view (topics) the
-TUI uses. It auto-starts the daemon (co-located → `$STENO_DAEMON_PATH` →
+`demarcate`, `reconfigure`) and reads the same `pear.sqlite` view (topics) the
+TUI uses. It auto-starts the daemon (co-located → `$PEAR_DAEMON_PATH` →
 `~/.local/bin` → `PATH`) and reconnects with backoff if the socket drops.
 
-`make build-app` assembles and ad-hoc-signs `Steno.app`; `make run-app`
+`make build-app` assembles and ad-hoc-signs `Pear.app`; `make run-app`
 launches it; `make test-app` runs the unit tests. `test-app` is wired into the
 top-level `make test`.
 
@@ -38,7 +38,7 @@ top-level `make test`.
   macOS SDK — fast builds, no supply chain, lean bundle. (No GRDB; the handful
   of read-only queries don't justify it.)
 - **Core/UI split for testability.** All wire and state-folding logic lives in
-  StenoCore behind a pure `apply(_:)` event fold, covered by 32 tests; the UI
+  PearCore behind a pure `apply(_:)` event fold, covered by 32 tests; the UI
   target carries no business logic.
 - **Wire compatibility by construction.** The Codable types mirror the daemon's
   own structs property-for-property (both default-coded Swift), so JSON keys
@@ -54,7 +54,7 @@ top-level `make test`.
 
 - `make test-app` → 32 tests pass (protocol round-trips, framing edge cases,
   launcher path priority, event folding).
-- `make build-app` → clean release build, zero warnings; `Steno.app` assembled.
+- `make build-app` → clean release build, zero warnings; `Pear.app` assembled.
 - Launched the bundle: it auto-started the daemon, connected, subscribed,
   fetched status, and rendered the live UI. With the daemon in its real
   `error` state (no TCC permission for the headless-launched binary), the app

@@ -66,7 +66,7 @@ NDJSON/SQLite output contract.
   speaker column / voiceprint table is a new `registerMigration(...)` after the
   existing `20260425_001_dedup_and_heal`.
 - The Go reader uses **explicit column lists**, not `SELECT *`
-  (`cmd/steno/internal/db/store.go`), so adding columns will not break it until
+  (`cmd/pear/internal/db/store.go`), so adding columns will not break it until
   Go opts in. Cross-process access is WAL; the Swift writer sets
   `PRAGMA journal_mode = WAL`, the Go side opens read-only.
 
@@ -117,4 +117,4 @@ merging is not safe.
 
 No code changed; no new tests. Existing suite untouched.
 
-[steno-tests-passed: inventory-only, no code change]
+[pear-tests-passed: inventory-only, no code change]

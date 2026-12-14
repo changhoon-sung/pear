@@ -4,7 +4,7 @@
 
 Immediately on the heels of PR #5's CI fallback, the repo still wasn't
 ready to be public: no license file (so technically all rights reserved
-under default copyright), no README explaining what Steno does or how to
+under default copyright), no README explaining what Pear does or how to
 build it, and an unpinned SwiftTUI dependency that could re-resolve to a
 different commit on any clean checkout.
 
@@ -45,11 +45,11 @@ share the same motivation (make the repo presentable and reproducible):
 No behavioral changes — LICENSE and README don't run, and the SwiftTUI
 pin just locks the existing resolution in place.
 
-[steno-tests-passed: 25 tests in 0.2s]
+[pear-tests-passed: 25 tests in 0.2s]
 
 ## What's Next
 
 - The next OSS-readiness items (release workflow for tagged binaries,
   Dependabot config) land in follow-up PRs.
 - README will need to grow significantly once the daemon split and Go TUI
-  arrive — current version still describes Steno as a single Swift binary.
+  arrive — current version still describes Pear as a single Swift binary.

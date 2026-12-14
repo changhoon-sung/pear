@@ -2,7 +2,7 @@
 
 ## Why
 
-Steno was a "start a session, talk, stop the session" tool. The user had to
+Pear was a "start a session, talk, stop the session" tool. The user had to
 remember to launch it before a meeting, and a daemon crash mid-call would
 leave segments stranded with no recovery. The always-on-recording plan
 (`docs/plans/2026-04-25-001-feat-always-on-recording-plan.md`) reframes the
@@ -76,7 +76,7 @@ restart. The actual `paused` engine state lands in U10 (PR #37) — until
 then, restored pauses leave the engine idle until the user resumes via
 the (future) TUI command. The privacy invariant holds either way.
 
-`StenoSettings` gains `lastDevice` and `lastSystemAudioEnabled`,
+`PearSettings` gains `lastDevice` and `lastSystemAudioEnabled`,
 persisted on every successful start so the auto-open path reproduces
 the user's prior config.
 
@@ -141,7 +141,7 @@ the user's prior config.
   audio-source failure, pause-state-restore across indefinite / future /
   past pause flags.
 
-[steno-tests-passed: 281 tests in 8s]
+[pear-tests-passed: 281 tests in 8s]
 
 ## What's Next
 

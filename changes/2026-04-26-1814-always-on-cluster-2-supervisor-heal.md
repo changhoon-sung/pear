@@ -74,7 +74,7 @@ This is units **U5/U6/U7/U8** of
   - else → close current session as `interrupted`, open fresh active
     session.
 - `PowerAssertion`: thin wrapper around `IOPMAssertionCreateWithName` /
-  `IOPMAssertionRelease`. Named `"Steno: capturing audio"` so
+  `IOPMAssertionRelease`. Named `"Pear: capturing audio"` so
   `pmset -g assertions` shows what's holding the system awake. Taken on
   `.recording` entry, released on every transition out (`.paused`,
   `.recovering`, `.error`, `.stopping`); re-taken on transition back.
@@ -135,7 +135,7 @@ This is units **U5/U6/U7/U8** of
   the assertion is to prevent the laptop from sleeping the audio stack
   out from under us during long meetings. Holding it while paused or
   errored would mislead users about why the laptop isn't sleeping —
-  `pmset -g assertions` is now self-documenting about *why* Steno is
+  `pmset -g assertions` is now self-documenting about *why* Pear is
   awake.
 - **IOKit via libdispatch port, not CFRunLoopAddSource.** Documented
   inline because the constant `0xE0000270` (`kIOMessageSystemWillSleep`)
@@ -204,7 +204,7 @@ This is units **U5/U6/U7/U8** of
   ignored; mic TCC revocation skips backoff loop; cancellation during
   backoff.
 
-`[steno-tests-passed: 394 tests in 1.4s]` (304 Swift + 90 Go) per commit
+`[pear-tests-passed: 394 tests in 1.4s]` (304 Swift + 90 Go) per commit
 attestation.
 
 A pre-existing live-daemon Go test flake under parallel `make test`

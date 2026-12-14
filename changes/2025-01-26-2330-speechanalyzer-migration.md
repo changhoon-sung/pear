@@ -56,7 +56,7 @@ AVAudioEngine → AudioTapProcessor → AsyncStream<AnalyzerInput> → SpeechAna
   - Real-time volatile results showing during speech
   - Correct audio format conversion
 
-[steno-tests-passed: 25 tests in 0.2s]
+[pear-tests-passed: 25 tests in 0.2s]
 
 ## What's Next
 

@@ -4,7 +4,7 @@
 
 Pear runs on Apple Silicon Macs with macOS 26 or later. The daemon stores finalized text, microphone audio and system audio in a local archive.
 
-This project continues from [Steno](https://github.com/jwulff/steno) at `7d180eb`. Its builds and releases are independent of Rebasync. See the [product intent](docs/intent/independent-steno.md).
+This project continues from [Steno](https://github.com/jwulff/steno) at `7d180eb`. Pear is built and installed locally. See the [product intent](docs/intent/pear.md).
 
 ## Build and run
 

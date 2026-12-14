@@ -2,7 +2,7 @@
 
 ## Why
 
-Steno has daemon, CLI, MCP, and settings surfaces, but the TUI is the primary
+Pear has daemon, CLI, MCP, and settings surfaces, but the TUI is the primary
 product experience. New capabilities should not become hidden power-user paths
 that only exist outside the TUI.
 

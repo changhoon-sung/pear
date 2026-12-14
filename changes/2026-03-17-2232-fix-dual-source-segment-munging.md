@@ -109,7 +109,7 @@ scale (thousands of segments at most per session).
 
 ## Testing
 
-[steno-tests-passed: 171 tests in 0.7s]
+[pear-tests-passed: 171 tests in 0.7s]
 
 New tests:
 

@@ -4,7 +4,7 @@ Previously a daemon spawned by the TUI survived its owner and continued recordin
 
 Monitoring begins before permissions and audio initialization. Owner death requests normal SIGTERM shutdown, with a five-second hard deadline if draining hangs. The TUI reaps exited child processes while it remains alive. MCP readers continue to access saved transcripts without starting audio capture.
 
-Explicit standalone `steno-daemon run` and launchd service behavior remain available. Stop old independent daemons/services before using TUI-owned recording. When multiple TUIs share a daemon, closing the original owner stops that daemon; another open TUI reconnects and owns its replacement.
+Explicit standalone `pear-daemon run` and launchd service behavior remain available. Stop old independent daemons/services before using TUI-owned recording. When multiple TUIs share a daemon, closing the original owner stops that daemon; another open TUI reconnects and owns its replacement.
 
 Validation: subprocess tests for owner SIGTERM/SIGKILL, a live owner, invalid/dead owners, and the TUI's actual daemon arguments. Integration validation also exercises normal TUI quit, terminal closure, forced TUI death, exit during startup, and MCP access with the daemon stopped.
 

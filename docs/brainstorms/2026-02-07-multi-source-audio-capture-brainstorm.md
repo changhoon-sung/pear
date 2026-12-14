@@ -7,9 +7,9 @@
 
 ## What We're Building
 
-Multi-source audio capture so Steno can transcribe both sides of a conversation -- your microphone input AND the audio coming from other apps (Zoom, Teams, FaceTime, etc.) -- without requiring the user to install virtual audio drivers.
+Multi-source audio capture so Pear can transcribe both sides of a conversation -- your microphone input AND the audio coming from other apps (Zoom, Teams, FaceTime, etc.) -- without requiring the user to install virtual audio drivers.
 
-The end result: run Steno during a Zoom call and get a transcript with speaker attribution ("You" vs "Others").
+The end result: run Pear during a Zoom call and get a transcript with speaker attribution ("You" vs "Others").
 
 ---
 
@@ -24,9 +24,9 @@ We're using macOS's **Core Audio Taps API** (macOS 14.4+) for system/app audio c
 - **Less alarming permission** -- prompts for "audio capture" not "screen recording"
 - **Low latency** -- important for real-time transcription
 - **Per-app targeting** -- can capture from specific processes by PID
-- **macOS 26 requirement is fine** -- Steno already targets macOS 26
+- **macOS 26 requirement is fine** -- Pear already targets macOS 26
 
-For microphone capture, we continue using `AVAudioEngine.inputNode` as Steno already does.
+For microphone capture, we continue using `AVAudioEngine.inputNode` as Pear already does.
 
 Reference implementations:
 - [insidegui/AudioCap](https://github.com/insidegui/AudioCap) -- Swift Core Audio taps sample
@@ -57,7 +57,7 @@ Reference implementations:
   - System Audio (all apps)
   - Specific app (auto-detected meeting apps listed)
 - Sources can be combined (mic + system audio, mic + specific app)
-- Could also support CLI flags for scripting (e.g., `steno --sources mic,system`)
+- Could also support CLI flags for scripting (e.g., `pear --sources mic,system`)
 
 ### 4. Architecture: Extract audio capture from speech recognition
 

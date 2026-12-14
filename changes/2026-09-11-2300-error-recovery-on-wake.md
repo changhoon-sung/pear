@@ -108,7 +108,7 @@ Two tests in `SleepWakeHandlerTests`, covering both directions of the rule:
 `make test` passes: daemon 0 failures, `go test -p 1 ./...` 193 tests across 7
 packages, app suite 43 tests in 6 suites.
 
-[steno-tests-passed: 514 tests in 99s]
+[pear-tests-passed: 514 tests in 99s]
 
 ## What's Next
 

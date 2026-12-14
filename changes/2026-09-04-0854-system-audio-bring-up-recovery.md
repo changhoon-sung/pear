@@ -195,7 +195,7 @@ decision to wrap it. `SCShareableContent.current` has no injection seam, so that
 half is covered by the classifier's wrapped-vs-raw agreement tests and by review,
 not by an executable test.
 
-[steno-tests-passed: 489 tests in 22s]
+[pear-tests-passed: 489 tests in 22s]
 
 ## What's next
 

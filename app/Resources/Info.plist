@@ -9,7 +9,7 @@
     <key>CFBundleIdentifier</key>
     <string>com.pear.app</string>
     <key>CFBundleExecutable</key>
-    <string>StenoApp</string>
+    <string>PearApp</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>

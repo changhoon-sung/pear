@@ -2,8 +2,8 @@
 
 ## Why
 
-`StenoSettings` carried its own persistence: `load()` and `save()` statics
-pointed at a hardcoded `~/Library/Application Support/Steno/settings.json`.
+`PearSettings` carried its own persistence: `load()` and `save()` statics
+pointed at a hardcoded `~/Library/Application Support/Pear/settings.json`.
 Nothing could persist settings without writing that one real file.
 
 `RecordingEngine.persistLastKnownAudioConfig` calls both on every successful
@@ -14,7 +14,7 @@ a live install silently replaced the user's `lastDevice` and
 
 The read half was worse than the write half. `load()` caught every error and
 returned defaults, so an unreadable or truncated settings file decoded to a
-fresh `StenoSettings()`, and the very next `save()` wrote those defaults back
+fresh `PearSettings()`, and the very next `save()` wrote those defaults back
 over it. A file the daemon could not read got replaced by one it could, and
 the user's settings were gone with no error anywhere.
 
@@ -34,7 +34,7 @@ settings and that is not a failure. Anything else — unreadable, truncated,
 not JSON — throws, and `persistLastKnownAudioConfig` skips the save and emits
 a transient error instead of overwriting.
 
-The `StenoSettings.load()` / `save()` statics are gone rather than deprecated,
+The `PearSettings.load()` / `save()` statics are gone rather than deprecated,
 so there is no second path that bypasses injection. The hardcoded path moved
 to `DaemonPaths.settingsURL`, next to the database, socket and PID paths it
 was duplicating.
@@ -85,11 +85,11 @@ start. It fails on the old code — that is how the regression was caught in the
 first place. It compares bytes rather than mtime on purpose: an always-on
 daemon may legitimately rewrite its own settings while the suite runs.
 
-Verified end to end by hashing `~/Library/Application Support/Steno/
+Verified end to end by hashing `~/Library/Application Support/Pear/
 settings.json` around the daemon suite: hash and mtime identical before and
 after. On the old code the same check fails.
 
-[steno-tests-passed: 521 daemon tests + 43 app tests + go ./... (4 pkgs) in 36s; release build clean, no warnings]
+[pear-tests-passed: 521 daemon tests + 43 app tests + go ./... (4 pkgs) in 36s; release build clean, no warnings]
 
 ## What's Next
 

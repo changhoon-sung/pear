@@ -32,7 +32,7 @@ repo_root_from() {
 is_pear_root() {
   [ -f "$1/Makefile" ] &&
     [ -f "$1/daemon/Package.swift" ] &&
-    [ -f "$1/cmd/steno/go.mod" ]
+    [ -f "$1/cmd/pear/go.mod" ]
 }
 
 wait_for_exit() {
@@ -119,14 +119,14 @@ if [ -z "$root" ] || ! is_pear_root "$root"; then
   root="$(repo_root_from "$script_dir")"
 fi
 
-[ -n "$root" ] && is_pear_root "$root" || die "could not find a Steno repo root from $PWD"
+[ -n "$root" ] && is_pear_root "$root" || die "could not find a Pear repo root from $PWD"
 
 daemon_bin="$root/daemon/.build/debug/pear-daemon"
-pear_bin="$root/cmd/steno/pear"
+pear_bin="$root/cmd/pear/pear"
 
-printf 'Using Steno repo: %s\n' "$root"
+printf 'Using Pear repo: %s\n' "$root"
 printf 'Building local debug daemon and Go TUI...\n'
-make -C "$root" sign-daemon-debug build-steno
+make -C "$root" sign-daemon-debug build-pear
 
 [ -x "$daemon_bin" ] || die "daemon binary was not built at $daemon_bin"
 [ -x "$pear_bin" ] || die "pear binary was not built at $pear_bin"

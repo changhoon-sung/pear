@@ -82,7 +82,7 @@ unreadable in both UIs regardless, so both now say so:
   lands in `.idle`. What changes is that `.idle` is no longer terminal. That
   keeps every existing client and test working while reducing the blast
   radius of an unpaired `stop` (#110) from "forever" to "until the next wake".
-- **Opt-in, default `false`.** `reArmIdleOnWake` in `StenoSettings`,
+- **Opt-in, default `false`.** `reArmIdleOnWake` in `PearSettings`,
   decoded with `decodeIfPresent` so existing settings files are unaffected.
   This started as an off switch with a `true` default; review flipped it.
   An incidental `stop` (a script, a test) and a deliberate privacy `stop`

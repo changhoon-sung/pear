@@ -12,13 +12,13 @@ Replaced the static AI Analysis panel with an interactive topic outline on the l
 
 | File | Purpose |
 |------|---------|
-| `Sources/Steno/Models/Topic.swift` | Topic model (title, summary, segment range) |
-| `Sources/Steno/Services/TopicParser.swift` | JSON parser for LLM topic extraction output |
-| `Sources/Steno/Views/HeaderView.swift` | App header, mic selector, AI status |
-| `Sources/Steno/Views/StatusBarView.swift` | Recording indicator + level meters |
-| `Sources/Steno/Views/TopicPanelView.swift` | Navigable topic outline with expansion |
-| `Sources/Steno/Views/TranscriptPanelView.swift` | Live transcript with scroll controls |
-| `Sources/Steno/Views/KeyboardShortcutsView.swift` | Footer keyboard shortcut bar |
+| `Sources/Pear/Models/Topic.swift` | Topic model (title, summary, segment range) |
+| `Sources/Pear/Services/TopicParser.swift` | JSON parser for LLM topic extraction output |
+| `Sources/Pear/Views/HeaderView.swift` | App header, mic selector, AI status |
+| `Sources/Pear/Views/StatusBarView.swift` | Recording indicator + level meters |
+| `Sources/Pear/Views/TopicPanelView.swift` | Navigable topic outline with expansion |
+| `Sources/Pear/Views/TranscriptPanelView.swift` | Live transcript with scroll controls |
+| `Sources/Pear/Views/KeyboardShortcutsView.swift` | Footer keyboard shortcut bar |
 
 ### Key Changes
 

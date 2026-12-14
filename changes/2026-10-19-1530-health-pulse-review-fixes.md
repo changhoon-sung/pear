@@ -26,7 +26,7 @@ have shipped with it:
 ## How
 
 - `status` responses now carry `healthPulseAutomatic`. The TUI pulses on
-  attach only when it is true. The `h` key and `steno --health-pulse` still
+  attach only when it is true. The `h` key and `pear --health-pulse` still
   run a pulse on demand.
 - Similarity is now the edit distance from the phrase to its best-matching
   span of the observed text (semi-global alignment), normalised by the
@@ -52,7 +52,7 @@ have shipped with it:
 - Main's wake path now runs through `rebuildAfterGap` and the #111 idle
   re-arm, so the wake trigger moved into `handleSystemDidWake`. It fires
   after either path leaves the engine recording.
-- `StenoSettings` persistence moved into a settings store (#117). The three
+- `PearSettings` persistence moved into a settings store (#117). The three
   health-pulse keys now sit beside `errorRecoveryIntervalSeconds` and
   `reArmIdleOnWake`.
 - The engine's trigger sink is now a synchronous closure, and `RunCommand`
@@ -72,7 +72,7 @@ restarts on an unsuccessful exit, so launchd let it go, and the replacement
 spawned by `Restart` ran outside launchd. A later crash would never be
 restarted.
 
-`Restart` now checks `launchctl print gui/<uid>/com.steno.daemon`. When the
+`Restart` now checks `launchctl print gui/<uid>/com.pear.daemon`. When the
 job is loaded, it runs `launchctl kickstart -k` on it and waits for the
 socket. If kickstart fails, it returns the error instead of spawning a
 second, unsupervised daemon. When the job is not loaded, it falls back to

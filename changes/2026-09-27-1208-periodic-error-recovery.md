@@ -127,7 +127,7 @@ a hand-advanced clock:
   the rebuild its anchor.
 
 Each test that fires the timer to show nothing happens first checks whether
-the loop is sleeping, so the firing is not vacuous. `StenoSettingsTests`
+the loop is sleeping, so the firing is not vacuous. `PearSettingsTests`
 covers the default, the round trip, a file without the key, and `0`.
 
 `make test` passes: 599 daemon tests, 0 failures; Go packages ok; app suite
