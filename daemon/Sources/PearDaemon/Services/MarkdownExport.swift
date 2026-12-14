@@ -7,17 +7,15 @@ public enum MarkdownExport {
         case sessionNotFound
     }
 
-    /// Export a session with its segments and summaries to Markdown.
+    /// Export a session with its segments to Markdown.
     ///
     /// - Parameters:
     ///   - session: The session to export.
     ///   - segments: The transcript segments.
-    ///   - summaries: Any generated summaries.
     /// - Returns: A formatted Markdown string.
     public static func export(
         session: Session,
-        segments: [StoredSegment],
-        summaries: [Summary]
+        segments: [StoredSegment]
     ) -> String {
         var markdown = "# \(session.title ?? "Transcript")\n\n"
         markdown += "**Date:** \(formatDate(session.startedAt))\n"
@@ -26,12 +24,6 @@ public enum MarkdownExport {
             markdown += "**Duration:** \(formatDuration(from: session.startedAt, to: endedAt))\n"
         }
         markdown += "\n"
-
-        if let latestSummary = summaries.last {
-            markdown += "## Summary\n\n"
-            markdown += latestSummary.content
-            markdown += "\n\n"
-        }
 
         markdown += "## Transcript\n\n"
 

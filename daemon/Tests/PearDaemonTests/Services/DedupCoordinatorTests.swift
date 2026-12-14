@@ -589,16 +589,9 @@ struct DedupCoordinatorTests {
     /// debounce to keep the test fast.
     @Test func engineDebounceCollapsesTenWritesIntoOnePass() async throws {
         let repo = MockTranscriptRepository()
-        let summarizer = MockSummarizationService()
         let af = MockAudioSourceFactory()
         let rf = MockSpeechRecognizerFactory()
         let perms = await MainActor.run { MockPermissionService() }
-        let summaryCoordinator = RollingSummaryCoordinator(
-            repository: repo,
-            summarizer: summarizer,
-            triggerCount: 1000,
-            timeThreshold: 3600
-        )
 
         // Use the real coordinator wrapped by a counter-spy. Easiest way:
         // wrap the repository so we can count `markDuplicate` invocations.
@@ -607,7 +600,6 @@ struct DedupCoordinatorTests {
         let engine = RecordingEngine(
             repository: repo,
             permissionService: perms,
-            summaryCoordinator: summaryCoordinator,
             audioSourceFactory: af,
             speechRecognizerFactory: rf,
             dedupCoordinator: dedup,
@@ -690,16 +682,9 @@ struct DedupCoordinatorTests {
         let rf = MockSpeechRecognizerFactory()
         let perms = await MainActor.run { MockPermissionService() }
         let delegate = MockRecordingEngineDelegate()
-        let summaryCoordinator = RollingSummaryCoordinator(
-            repository: repo,
-            summarizer: MockSummarizationService(),
-            triggerCount: 1000,
-            timeThreshold: 3600
-        )
         let engine = RecordingEngine(
             repository: repo,
             permissionService: perms,
-            summaryCoordinator: summaryCoordinator,
             audioSourceFactory: af,
             speechRecognizerFactory: rf,
             delegate: delegate,

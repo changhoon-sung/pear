@@ -159,20 +159,6 @@ struct EventBroadcasterTests {
         #expect(events[0].transient == true)
     }
 
-    @Test func modelProcessingEventMapped() async throws {
-        let broadcaster = EventBroadcaster()
-        let client = MockClientConnection()
-        await broadcaster.subscribe(client: client, events: [.modelProcessing])
-
-        let engine = await makeTestEngine()
-        await broadcaster.engine(engine, didEmit: .modelProcessing(true))
-
-        let events = await client.sentEvents
-        #expect(events.count == 1)
-        #expect(events[0].event == "model_processing")
-        #expect(events[0].modelProcessing == true)
-    }
-
     @Test func modelStatusEventMapped() async throws {
         let broadcaster = EventBroadcaster()
         let client = MockClientConnection()
@@ -197,25 +183,6 @@ struct EventBroadcasterTests {
         #expect(events[1].component == "diarization")
         #expect(events[1].state == "unavailable")
         #expect(events[1].reason == "download failed")
-    }
-
-    @Test func topicsEventMapped() async throws {
-        let broadcaster = EventBroadcaster()
-        let client = MockClientConnection()
-        await broadcaster.subscribe(client: client, events: [.topics])
-
-        let topics = [
-            Topic(sessionId: UUID(), title: "Budget", summary: "Review.", segmentRange: 1...3),
-            Topic(sessionId: UUID(), title: "Hiring", summary: "Plan.", segmentRange: 4...6)
-        ]
-
-        let engine = await makeTestEngine()
-        await broadcaster.engine(engine, didEmit: .topicsUpdated(topics))
-
-        let events = await client.sentEvents
-        #expect(events.count == 1)
-        #expect(events[0].event == "topics")
-        #expect(events[0].title == "Budget, Hiring")
     }
 
     @Test func unsubscribeStopsDelivery() async throws {
@@ -246,10 +213,6 @@ struct EventBroadcasterTests {
         RecordingEngine(
             repository: MockTranscriptRepository(),
             permissionService: MockPermissionService(),
-            summaryCoordinator: RollingSummaryCoordinator(
-                repository: MockTranscriptRepository(),
-                summarizer: MockSummarizationService()
-            ),
             audioSourceFactory: MockAudioSourceFactory(),
             speechRecognizerFactory: MockSpeechRecognizerFactory()
         )

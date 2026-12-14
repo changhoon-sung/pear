@@ -11,12 +11,8 @@ public enum EngineEvent: Sendable {
     case audioLevel(mic: Float, system: Float)
     /// Persisted + ephemeral: a finalized segment.
     case segmentFinalized(StoredSegment)
-    /// Persisted + ephemeral: topics updated after summarization.
-    case topicsUpdated([Topic])
     /// Ephemeral: engine status change.
     case statusChanged(EngineStatus)
-    /// Ephemeral: model is processing (summarization in progress).
-    case modelProcessing(Bool)
     /// Ephemeral: error occurred.
     case error(String, isTransient: Bool)
     /// Ephemeral: a pipeline restart is starting (U5).

@@ -47,18 +47,11 @@ struct ErrorRecoveryTests {
         let sleeper = ManualSleeper()
         let clock = ManualClock()
         let power = MockPowerAssertion()
-        let coordinator = RollingSummaryCoordinator(
-            repository: repo,
-            summarizer: MockSummarizationService(),
-            triggerCount: 100,
-            timeThreshold: 3600
-        )
         // U12 prune disabled so closed and interrupted sessions stay
         // visible for inspection, as in the sleep/wake suite.
         let engine = RecordingEngine(
             repository: repo,
             permissionService: perms,
-            summaryCoordinator: coordinator,
             audioSourceFactory: af,
             speechRecognizerFactory: rf,
             delegate: del,

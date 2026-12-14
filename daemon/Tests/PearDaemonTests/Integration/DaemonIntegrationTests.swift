@@ -10,12 +10,6 @@ struct DaemonIntegrationTests {
         // 1. Set up all mock dependencies
         let repository = MockTranscriptRepository()
         let permissionService = MockPermissionService()
-        let summarizer = MockSummarizationService()
-        await summarizer.setSummaryToReturn("Test summary")
-        let summaryCoordinator = RollingSummaryCoordinator(
-            repository: repository,
-            summarizer: summarizer
-        )
 
         let audioFactory = MockAudioSourceFactory()
         let recognizerFactory = MockSpeechRecognizerFactory()
@@ -25,7 +19,6 @@ struct DaemonIntegrationTests {
         let engine = RecordingEngine(
             repository: repository,
             permissionService: permissionService,
-            summaryCoordinator: summaryCoordinator,
             audioSourceFactory: audioFactory,
             speechRecognizerFactory: recognizerFactory,
             delegate: broadcaster

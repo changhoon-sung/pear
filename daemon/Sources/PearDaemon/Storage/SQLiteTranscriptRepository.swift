@@ -308,25 +308,6 @@ public actor SQLiteTranscriptRepository: TranscriptRepository {
         }
     }
 
-    public func nonDuplicateSegmentCount(for sessionId: UUID) async throws -> Int {
-        try await dbQueue.read { db in
-            // Direct SQL keeps the predicate in line with U11's
-            // `duplicate_of IS NULL` convention used elsewhere in this
-            // file (overlappingSegments, applyRetentionPolicy, etc.).
-            let value = try Int.fetchOne(
-                db,
-                sql: """
-                    SELECT COUNT(*)
-                    FROM segments
-                    WHERE sessionId = ?
-                      AND duplicate_of IS NULL
-                """,
-                arguments: [sessionId.uuidString]
-            )
-            return value ?? 0
-        }
-    }
-
     public func maxSegmentSequence(for sessionId: UUID) async throws -> Int {
         try await dbQueue.read { db in
             // SELECT MAX(sequenceNumber) returns NULL for an empty
@@ -464,77 +445,6 @@ public actor SQLiteTranscriptRepository: TranscriptRepository {
                 """,
                 arguments: [toSequence, sessionId.uuidString]
             )
-        }
-    }
-
-    // MARK: - Summaries
-
-    /// Defensive write — pre-checks parent-session existence inside the
-    /// same write transaction (U12). The `RollingSummaryCoordinator` may
-    /// be mid-LLM-call (45s timeout) when the empty-session pruner deletes
-    /// a session; without the guard, the FK cascade would have already
-    /// orphaned this insert, and SQLite would raise a CONSTRAINT_FOREIGNKEY
-    /// error. The guard is the explicit-pre-check variant rather than
-    /// "swallow the FK error" so any OTHER constraint failure still
-    /// propagates as a genuine bug.
-    public func saveSummary(_ summary: Summary) async throws {
-        try await dbQueue.write { db in
-            let exists = try Bool.fetchOne(
-                db,
-                sql: "SELECT EXISTS(SELECT 1 FROM sessions WHERE id = ?)",
-                arguments: [summary.sessionId.uuidString]
-            ) ?? false
-            guard exists else { return }
-            try SummaryRecord.from(summary).insert(db)
-        }
-    }
-
-    public func summaries(for sessionId: UUID) async throws -> [Summary] {
-        try await dbQueue.read { db in
-            try SummaryRecord
-                .filter(Column("sessionId") == sessionId.uuidString)
-                .order(Column("createdAt").asc)
-                .fetchAll(db)
-                .compactMap { $0.toDomain() }
-        }
-    }
-
-    public func latestSummary(for sessionId: UUID) async throws -> Summary? {
-        try await dbQueue.read { db in
-            try SummaryRecord
-                .filter(Column("sessionId") == sessionId.uuidString)
-                .order(Column("createdAt").desc)
-                .fetchOne(db)?
-                .toDomain()
-        }
-    }
-
-    // MARK: - Topics
-
-    /// Defensive write — pre-checks parent-session existence inside the
-    /// same write transaction (U12). Same shape as `saveSummary` above:
-    /// the empty-session pruner may have deleted the session between the
-    /// LLM call's start and this insert. Pre-check is explicit so a
-    /// genuine constraint violation still propagates.
-    public func saveTopic(_ topic: Topic) async throws {
-        try await dbQueue.write { db in
-            let exists = try Bool.fetchOne(
-                db,
-                sql: "SELECT EXISTS(SELECT 1 FROM sessions WHERE id = ?)",
-                arguments: [topic.sessionId.uuidString]
-            ) ?? false
-            guard exists else { return }
-            try TopicRecord.from(topic).insert(db)
-        }
-    }
-
-    public func topics(for sessionId: UUID) async throws -> [Topic] {
-        try await dbQueue.read { db in
-            try TopicRecord
-                .filter(Column("sessionId") == sessionId.uuidString)
-                .order(Column("segmentRangeStart").asc)
-                .fetchAll(db)
-                .compactMap { $0.toDomain() }
         }
     }
 

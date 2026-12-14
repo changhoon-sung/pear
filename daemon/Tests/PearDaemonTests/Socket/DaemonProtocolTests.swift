@@ -173,8 +173,7 @@ struct DaemonProtocolTests {
     @Test func eventStatusFields() throws {
         let event = DaemonEvent(
             event: "status",
-            recording: true,
-            modelProcessing: false
+            recording: true
         )
 
         let data = try JSONEncoder().encode(event)
@@ -182,7 +181,6 @@ struct DaemonProtocolTests {
 
         #expect(decoded.event == "status")
         #expect(decoded.recording == true)
-        #expect(decoded.modelProcessing == false)
     }
 
     @Test func eventErrorFields() throws {

@@ -14,16 +14,9 @@ struct DiarizationMergeWiringTests {
     @MainActor
     private func makeEngine() async -> (engine: RecordingEngine, repo: MockTranscriptRepository) {
         let repo = MockTranscriptRepository()
-        let coordinator = RollingSummaryCoordinator(
-            repository: repo,
-            summarizer: MockSummarizationService(),
-            triggerCount: 100,
-            timeThreshold: 3600
-        )
         let engine = RecordingEngine(
             repository: repo,
             permissionService: MockPermissionService(),
-            summaryCoordinator: coordinator,
             audioSourceFactory: MockAudioSourceFactory(),
             speechRecognizerFactory: MockSpeechRecognizerFactory(),
             delegate: MockRecordingEngineDelegate(),
@@ -206,16 +199,9 @@ struct AudioEndNullInvariantTests {
         _ rf: MockSpeechRecognizerFactory
     ) async -> (engine: RecordingEngine, repo: MockTranscriptRepository) {
         let repo = MockTranscriptRepository()
-        let coordinator = RollingSummaryCoordinator(
-            repository: repo,
-            summarizer: MockSummarizationService(),
-            triggerCount: 100,
-            timeThreshold: 3600
-        )
         let engine = RecordingEngine(
             repository: repo,
             permissionService: MockPermissionService(),
-            summaryCoordinator: coordinator,
             audioSourceFactory: MockAudioSourceFactory(),
             speechRecognizerFactory: rf,
             delegate: MockRecordingEngineDelegate(),

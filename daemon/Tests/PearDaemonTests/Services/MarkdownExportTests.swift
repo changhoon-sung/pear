@@ -40,45 +40,13 @@ struct MarkdownExportTests {
 
         let markdown = MarkdownExport.export(
             session: session,
-            segments: segments,
-            summaries: []
+            segments: segments
         )
 
         #expect(markdown.contains("# Test Session"))
         #expect(markdown.contains("**[00:00]** Hello world"))
         #expect(markdown.contains("**[01:00]** Goodbye world"))
         #expect(markdown.contains("**Duration:** 2:00"))
-    }
-
-    @Test func includesSummaryWhenPresent() {
-        let session = Session(
-            id: UUID(),
-            locale: Locale(identifier: "en_US"),
-            startedAt: Date(),
-            endedAt: nil,
-            title: nil,
-            status: .active
-        )
-
-        let summary = Summary(
-            id: UUID(),
-            sessionId: session.id,
-            content: "This is a summary",
-            summaryType: .rolling,
-            segmentRangeStart: 1,
-            segmentRangeEnd: 10,
-            modelId: "test",
-            createdAt: Date()
-        )
-
-        let markdown = MarkdownExport.export(
-            session: session,
-            segments: [],
-            summaries: [summary]
-        )
-
-        #expect(markdown.contains("## Summary"))
-        #expect(markdown.contains("This is a summary"))
     }
 
     @Test func usesDefaultTitleWhenNone() {
@@ -93,8 +61,7 @@ struct MarkdownExportTests {
 
         let markdown = MarkdownExport.export(
             session: session,
-            segments: [],
-            summaries: []
+            segments: []
         )
 
         #expect(markdown.contains("# Transcript"))
@@ -112,54 +79,10 @@ struct MarkdownExportTests {
 
         let markdown = MarkdownExport.export(
             session: session,
-            segments: [],
-            summaries: []
+            segments: []
         )
 
         #expect(!markdown.contains("**Duration:**"))
-    }
-
-    @Test func usesLatestSummaryOnly() {
-        let session = Session(
-            id: UUID(),
-            locale: Locale(identifier: "en_US"),
-            startedAt: Date(),
-            endedAt: nil,
-            title: nil,
-            status: .active
-        )
-
-        let summaries = [
-            Summary(
-                id: UUID(),
-                sessionId: session.id,
-                content: "First summary",
-                summaryType: .rolling,
-                segmentRangeStart: 1,
-                segmentRangeEnd: 5,
-                modelId: "test",
-                createdAt: Date()
-            ),
-            Summary(
-                id: UUID(),
-                sessionId: session.id,
-                content: "Second summary - the latest",
-                summaryType: .rolling,
-                segmentRangeStart: 6,
-                segmentRangeEnd: 10,
-                modelId: "test",
-                createdAt: Date().addingTimeInterval(60)
-            )
-        ]
-
-        let markdown = MarkdownExport.export(
-            session: session,
-            segments: [],
-            summaries: summaries
-        )
-
-        #expect(markdown.contains("Second summary - the latest"))
-        #expect(!markdown.contains("First summary"))
     }
 
     @Test func formatsTimestampsRelativeToSessionStart() {
@@ -198,8 +121,7 @@ struct MarkdownExportTests {
 
         let markdown = MarkdownExport.export(
             session: session,
-            segments: segments,
-            summaries: []
+            segments: segments
         )
 
         #expect(markdown.contains("**[00:00]** At start"))

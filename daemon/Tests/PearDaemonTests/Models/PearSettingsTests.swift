@@ -13,6 +13,20 @@ import Foundation
 @Suite("PearSettings Defaults")
 struct PearSettingsTests {
 
+    @Test func retiredProviderSettingsAreIgnored() throws {
+        let json = """
+        {"summarizationProvider":"retired","anthropicAPIKey":"dummy","topicExtractionMinSegments":3,
+         "lastLocale":"ko-KR","lastSystemAudioEnabled":true}
+        """
+        let settings = try JSONDecoder().decode(PearSettings.self, from: Data(json.utf8))
+        #expect(settings.lastLocale == "ko-KR")
+        #expect(settings.lastSystemAudioEnabled == true)
+        let saved = String(decoding: try JSONEncoder().encode(settings), as: UTF8.self)
+        #expect(!saved.contains("anthropicAPIKey"))
+        #expect(!saved.contains("summarizationProvider"))
+        #expect(!saved.contains("topicExtractionMinSegments"))
+    }
+
     // MARK: - Heal-gap default
 
     @Test("Default heal gap is 5 minutes")

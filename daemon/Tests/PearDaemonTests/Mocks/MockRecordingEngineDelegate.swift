@@ -45,22 +45,6 @@ actor MockRecordingEngineDelegate: RecordingEngineDelegate {
         }
     }
 
-    /// All modelProcessing events.
-    var modelProcessingStates: [Bool] {
-        events.compactMap {
-            if case .modelProcessing(let state) = $0 { return state }
-            return nil
-        }
-    }
-
-    /// All topicsUpdated events.
-    var topicUpdates: [[Topic]] {
-        events.compactMap {
-            if case .topicsUpdated(let topics) = $0 { return topics }
-            return nil
-        }
-    }
-
     /// All audio level events.
     var levels: [(mic: Float, system: Float)] {
         events.compactMap {

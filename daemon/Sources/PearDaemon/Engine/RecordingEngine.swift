@@ -14,9 +14,9 @@ public enum RecordingEngineError: Error, Equatable {
     case transcriptionUnavailable(String)
 }
 
-/// The core orchestrator for recording, transcription, and summarization.
+/// The core orchestrator for recording and transcription.
 ///
-/// Manages audio capture + speech recognition + segment persistence + summary coordination.
+/// Manages audio capture + speech recognition + segment persistence.
 /// Fully testable through protocol-driven dependency injection.
 public actor RecordingEngine {
     // MARK: - Read-only state
@@ -42,7 +42,6 @@ public actor RecordingEngine {
 
     private let repository: TranscriptRepository
     private let permissionService: PermissionService
-    private let summaryCoordinator: RollingSummaryCoordinator?
     private let dedupCoordinator: DedupCoordinator?
     private let dedupTriggerDebounce: Duration
     private let audioSourceFactory: AudioSourceFactory
@@ -541,7 +540,6 @@ public actor RecordingEngine {
     public init(
         repository: TranscriptRepository,
         permissionService: PermissionService,
-        summaryCoordinator: RollingSummaryCoordinator? = nil,
         audioSourceFactory: AudioSourceFactory,
         speechRecognizerFactory: SpeechRecognizerFactory,
         cloudFactory: SpeechRecognizerFactory? = nil,
@@ -579,7 +577,6 @@ public actor RecordingEngine {
         self.lowLatencyTranscription = lowLatencyTranscription
         self.repository = repository
         self.permissionService = permissionService
-        self.summaryCoordinator = summaryCoordinator
         self.audioSourceFactory = audioSourceFactory
         self.localFactory = speechRecognizerFactory
         self.cloudFactory = cloudFactory
@@ -1658,15 +1655,6 @@ public actor RecordingEngine {
                     await emit(.healed(gapSeconds: gap))
                     pendingSysHealedGap = nil
                 }
-            }
-
-            // Optional legacy integration. The daemon does not create a
-            // coordinator, so live transcription never waits on a local LLM.
-            if let summaryCoordinator {
-                await emit(.modelProcessing(true))
-                let result = await summaryCoordinator.onSegmentSaved(sessionId: routingSessionId)
-                await emit(.modelProcessing(false))
-                if let result { await emit(.topicsUpdated(result.topics)) }
             }
         } else {
             await emit(.partialText(result.text, result.source))

@@ -16,28 +16,16 @@ struct EmptySessionPruneIntegrationTests {
     @MainActor
     private func makeEngine(
         repository: TranscriptRepository,
-        summarizer: MockSummarizationService = MockSummarizationService(),
-        triggerCount: Int = 100,
-        timeThreshold: TimeInterval = 3600,
-        minSegmentsForExtraction: Int = 3,
         emptySessionMinChars: Int = 20,
         emptySessionMinDurationSeconds: Double = 3.0,
         retentionDays: Int = 90
-    ) async -> (engine: RecordingEngine, summarizer: MockSummarizationService) {
+    ) async -> RecordingEngine {
         let perms = MockPermissionService()
         let af = MockAudioSourceFactory()
         let rf = MockSpeechRecognizerFactory()
-        let coordinator = RollingSummaryCoordinator(
-            repository: repository,
-            summarizer: summarizer,
-            triggerCount: triggerCount,
-            timeThreshold: timeThreshold,
-            minSegmentsForExtraction: minSegmentsForExtraction
-        )
         let engine = RecordingEngine(
             repository: repository,
             permissionService: perms,
-            summaryCoordinator: coordinator,
             audioSourceFactory: af,
             speechRecognizerFactory: rf,
             backoffSleep: { _ in /* no wait */ },
@@ -45,7 +33,7 @@ struct EmptySessionPruneIntegrationTests {
             emptySessionMinDurationSeconds: emptySessionMinDurationSeconds,
             retentionDays: retentionDays
         )
-        return (engine, summarizer)
+        return engine
     }
 
     // MARK: - stop() prunes empty session
@@ -53,7 +41,7 @@ struct EmptySessionPruneIntegrationTests {
     @Test("stop() on a 0-segment session prunes the session row")
     func stopPrunesEmptySession() async throws {
         let repo = MockTranscriptRepository()
-        let (engine, _) = await makeEngine(repository: repo)
+        let engine = await makeEngine(repository: repo)
 
         // Start + immediately stop. No segments are emitted, so the
         // session is empty by the zero-segment criterion. The pruner
@@ -68,7 +56,7 @@ struct EmptySessionPruneIntegrationTests {
     @Test("stop() preserves session with meaningful content")
     func stopKeepsMeaningfulSession() async throws {
         let repo = MockTranscriptRepository()
-        let (engine, _) = await makeEngine(repository: repo)
+        let engine = await makeEngine(repository: repo)
 
         // Pretend we're a long-running session: seed a real-looking
         // segment after start, age the session past the duration gate,
@@ -110,126 +98,6 @@ struct EmptySessionPruneIntegrationTests {
         #expect(after?.status == .completed)
     }
 
-    // MARK: - Topic-extraction gate
-
-    @Test("Topic extraction is skipped for sessions below the gate")
-    func topicExtractionGated() async throws {
-        let repo = MockTranscriptRepository()
-        let summarizer = MockSummarizationService()
-        let coordinator = RollingSummaryCoordinator(
-            repository: repo,
-            summarizer: summarizer,
-            triggerCount: 1,           // would normally fire on every segment
-            timeThreshold: 0,
-            minSegmentsForExtraction: 5  // gate above the count we'll save
-        )
-
-        let session = try await repo.createSession(locale: Locale(identifier: "en_US"))
-
-        // Save 2 segments — below the gate of 5.
-        for i in 1...2 {
-            let segment = StoredSegment(
-                sessionId: session.id,
-                text: "segment \(i)",
-                startedAt: Date(),
-                endedAt: Date().addingTimeInterval(1),
-                sequenceNumber: i,
-                createdAt: Date()
-            )
-            try await repo.saveSegment(segment)
-            await coordinator.onSegmentSaved(sessionId: session.id)
-        }
-
-        // The mock summarizer's call counter must not have fired.
-        let summaryCalls = await summarizer.summarizeCallCount
-        let topicCalls = await summarizer.extractTopicsCallCount
-        #expect(summaryCalls == 0)
-        #expect(topicCalls == 0)
-    }
-
-    @Test("Topic extraction fires when above the gate")
-    func topicExtractionFiresAboveGate() async throws {
-        let repo = MockTranscriptRepository()
-        let summarizer = MockSummarizationService()
-        let coordinator = RollingSummaryCoordinator(
-            repository: repo,
-            summarizer: summarizer,
-            triggerCount: 1,
-            timeThreshold: 0,
-            minSegmentsForExtraction: 3
-        )
-
-        let session = try await repo.createSession(locale: Locale(identifier: "en_US"))
-
-        // Save 3 segments — at the gate.
-        for i in 1...3 {
-            let segment = StoredSegment(
-                sessionId: session.id,
-                text: "segment \(i)",
-                startedAt: Date(),
-                endedAt: Date().addingTimeInterval(1),
-                sequenceNumber: i,
-                createdAt: Date()
-            )
-            try await repo.saveSegment(segment)
-            await coordinator.onSegmentSaved(sessionId: session.id)
-        }
-
-        let summaryCalls = await summarizer.summarizeCallCount
-        #expect(summaryCalls >= 1)
-    }
-
-    // MARK: - Defensive topic write under prune race
-
-    @Test("Topic extraction mid-LLM-call against pruned session is no-op")
-    func topicWriteNoOpAfterPrune() async throws {
-        // Scenario: LLM call is running asynchronously; before its result
-        // is persisted, the empty-session pruner deletes the parent
-        // session. The repository's defensive saveTopic must swallow the
-        // missing-session case as a no-op (no FK error, no orphan rows).
-        let repo = MockTranscriptRepository()
-        let summarizer = SlowMockSummarizer(topicLatencyMs: 100)
-        let coordinator = RollingSummaryCoordinator(
-            repository: repo,
-            summarizer: summarizer,
-            triggerCount: 1,
-            timeThreshold: 0,
-            minSegmentsForExtraction: 1   // allow firing with 1 segment
-        )
-
-        let session = try await repo.createSession(locale: Locale(identifier: "en_US"))
-        let segment = StoredSegment(
-            sessionId: session.id,
-            text: "kicks off LLM call",
-            startedAt: Date(),
-            endedAt: Date().addingTimeInterval(1),
-            sequenceNumber: 1,
-            createdAt: Date()
-        )
-        try await repo.saveSegment(segment)
-
-        // Kick off the (slow) LLM call; while it's pending, end the
-        // session and prune it.
-        async let llm: Void = {
-            _ = await coordinator.onSegmentSaved(sessionId: session.id)
-        }()
-        // Brief pause so the coordinator is mid-LLM-call.
-        try await Task.sleep(for: .milliseconds(20))
-        try await repo.endSession(session.id)
-        let pruned = try await repo.maybeDeleteIfEmpty(
-            sessionId: session.id, minChars: 20, minDurationSeconds: 3.0
-        )
-        #expect(pruned == true)
-
-        await llm
-
-        // No topics or summaries were persisted (parent session is gone).
-        let topicsAfter = try await repo.topics(for: session.id)
-        let summariesAfter = try await repo.summaries(for: session.id)
-        #expect(topicsAfter.isEmpty)
-        #expect(summariesAfter.isEmpty)
-    }
-
     // MARK: - Retention guard at daemon start
 
     @Test("recoverOrphansAndAutoStart applies retention before sweep")
@@ -266,7 +134,7 @@ struct EmptySessionPruneIntegrationTests {
             status: .completed
         ))
 
-        let (engine, _) = await makeEngine(
+        let engine = await makeEngine(
             repository: repo,
             retentionDays: 90
         )
@@ -282,45 +150,5 @@ struct EmptySessionPruneIntegrationTests {
         #expect(recentAfter != nil, "Session within retention must survive")
 
         await engine.stop()
-    }
-}
-
-// MARK: - Slow summarizer for race tests
-
-/// A SummarizationService that introduces an artificial latency on
-/// `extractTopics` so a test can race the LLM call against an empty-
-/// session prune. Mirrors `MockSummarizationService`'s shape so it slots
-/// into existing engine assembly helpers.
-actor SlowMockSummarizer: SummarizationService {
-    private(set) var summarizeCallCount = 0
-    private(set) var extractTopicsCallCount = 0
-    private let topicLatencyMs: UInt64
-
-    init(topicLatencyMs: UInt64) {
-        self.topicLatencyMs = topicLatencyMs
-    }
-
-    nonisolated var isAvailable: Bool { get async { true } }
-
-    func summarize(segments: [StoredSegment], previousSummary: String?) async throws -> String {
-        summarizeCallCount += 1
-        return "slow summary"
-    }
-
-    func generateMeetingNotes(segments: [StoredSegment], previousNotes: String?) async throws -> String {
-        return "slow notes"
-    }
-
-    func extractTopics(segments: [StoredSegment], previousTopics: [Topic], sessionId: UUID) async throws -> [Topic] {
-        extractTopicsCallCount += 1
-        try? await Task.sleep(for: .milliseconds(Int(topicLatencyMs)))
-        return [Topic(
-            id: UUID(),
-            sessionId: sessionId,
-            title: "slow",
-            summary: "slow",
-            segmentRange: 1...1,
-            createdAt: Date()
-        )]
     }
 }

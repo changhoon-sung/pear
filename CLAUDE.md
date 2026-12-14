@@ -106,7 +106,7 @@ pear/
 │   │   ├── Infrastructure/        # Paths, PIDFile, SignalHandler
 │   │   ├── Models/                # Domain models
 │   │   ├── Permissions/           # TCC permission checks
-│   │   ├── Services/              # Summarization, topic extraction
+│   │   ├── Services/              # Session titles, location and deduplication
 │   │   └── Storage/               # SQLite via GRDB
 │   └── Tests/PearDaemonTests/
 ├── cmd/pear/                      # Go binary (pear: TUI + MCP)
@@ -244,7 +244,6 @@ not the restore, is the part that keeps `make test` safe.
 {"event":"segment","text":"Hello world.","source":"microphone","seqNum":1}
 {"event":"level","mic":0.42,"sys":0.15}
 {"event":"status","recording":true,"sessionId":"..."}
-{"event":"topics","sessionId":"..."}
 {"event":"error","message":"...","transient":true}
 ```
 

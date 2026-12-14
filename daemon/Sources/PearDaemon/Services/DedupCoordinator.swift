@@ -87,7 +87,7 @@ private func logDedup(_ message: String) {
 /// and marks high-confidence mic matches as `duplicate_of` the matching sys
 /// segment.
 ///
-/// Pattern: shape mirrors `RollingSummaryCoordinator` — load → filter
+/// Load → filter
 /// uncovered → process → persist with cursor advance, with a
 /// reentrance guard. The cursor is the U2-added `sessions.last_deduped_segment_seq`
 /// column (per the plan's "new column-based cursor pattern" refinement).

@@ -1,39 +1,7 @@
 import Foundation
 
-/// The summarization provider to use.
-public enum SummarizationProvider: String, Codable, CaseIterable, Sendable {
-    case local = "local"
-    case anthropic = "anthropic"
-
-    public var displayName: String {
-        switch self {
-        case .local: return "Apple Intelligence"
-        case .anthropic: return "Anthropic Claude"
-        }
-    }
-}
-
 /// Application settings persisted to disk.
 public struct PearSettings: Codable, Sendable {
-    /// The preferred summarization provider.
-    public var summarizationProvider: SummarizationProvider
-
-    /// Anthropic API key (stored in settings file - consider Keychain for production).
-    /// Can also be set via ANTHROPIC_API_KEY environment variable.
-    public var anthropicAPIKey: String?
-
-    /// Returns the effective API key, checking environment variable first.
-    public var effectiveAnthropicAPIKey: String? {
-        // Environment variable takes precedence
-        if let envKey = ProcessInfo.processInfo.environment["ANTHROPIC_API_KEY"], !envKey.isEmpty {
-            return envKey
-        }
-        return anthropicAPIKey
-    }
-
-    /// Anthropic model to use.
-    public var anthropicModel: String
-
     /// Last successfully selected transcription language (BCP-47).
     public var lastLocale: String?
 
@@ -131,12 +99,6 @@ public struct PearSettings: Codable, Sendable {
     /// Legacy duration limit. Short recordings are retained.
     public var emptySessionMinDurationSeconds: Double
 
-    /// U12 topic-extraction gate: minimum non-duplicate segment count below
-    /// which the LLM call is skipped. Avoids wasted 45s LLM timeouts on
-    /// sessions about to be pruned. Default 3 segments — any session with
-    /// fewer is also a strong empty-session-pruner candidate.
-    public var topicExtractionMinSegments: Int
-
     /// Legacy retention limit. The independent daemon never expires recordings.
     public var retentionDays: Int
 
@@ -189,9 +151,6 @@ public struct PearSettings: Codable, Sendable {
     public var healthPulseFuzzyThreshold: Double
 
     public init(
-        summarizationProvider: SummarizationProvider = .local,
-        anthropicAPIKey: String? = nil,
-        anthropicModel: String = "claude-3-5-haiku-20241022",
         lastLocale: String? = nil,
         lowLatencyTranscription: Bool = true,
         lastDevice: String? = nil,
@@ -204,7 +163,6 @@ public struct PearSettings: Codable, Sendable {
         dedupTriggerDebounceSeconds: Double = 5.0,
         emptySessionMinChars: Int = 0,
         emptySessionMinDurationSeconds: Double = 0,
-        topicExtractionMinSegments: Int = 3,
         retentionDays: Int = 0,
         errorRecoveryIntervalSeconds: Int = 60,
         reArmIdleOnWake: Bool = false,
@@ -212,9 +170,6 @@ public struct PearSettings: Codable, Sendable {
         healthPulseTimeoutSeconds: Double = 45,
         healthPulseFuzzyThreshold: Double = 0.82
     ) {
-        self.summarizationProvider = summarizationProvider
-        self.anthropicAPIKey = anthropicAPIKey
-        self.anthropicModel = anthropicModel
         self.lastLocale = lastLocale
         self.lowLatencyTranscription = lowLatencyTranscription
         self.lastDevice = lastDevice
@@ -227,7 +182,6 @@ public struct PearSettings: Codable, Sendable {
         self.dedupTriggerDebounceSeconds = dedupTriggerDebounceSeconds
         self.emptySessionMinChars = emptySessionMinChars
         self.emptySessionMinDurationSeconds = emptySessionMinDurationSeconds
-        self.topicExtractionMinSegments = topicExtractionMinSegments
         self.retentionDays = retentionDays
         self.errorRecoveryIntervalSeconds = errorRecoveryIntervalSeconds
         self.reArmIdleOnWake = reArmIdleOnWake
@@ -242,9 +196,6 @@ public struct PearSettings: Codable, Sendable {
     // had no `lastDevice` / `lastSystemAudioEnabled` keys) decode cleanly
     // into the new defaults.
     private enum CodingKeys: String, CodingKey {
-        case summarizationProvider
-        case anthropicAPIKey
-        case anthropicModel
         case lastLocale
         case lowLatencyTranscription
         case lastDevice
@@ -257,7 +208,6 @@ public struct PearSettings: Codable, Sendable {
         case dedupTriggerDebounceSeconds
         case emptySessionMinChars
         case emptySessionMinDurationSeconds
-        case topicExtractionMinSegments
         case retentionDays
         case errorRecoveryIntervalSeconds
         case reArmIdleOnWake
@@ -268,9 +218,6 @@ public struct PearSettings: Codable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.summarizationProvider = try container.decodeIfPresent(SummarizationProvider.self, forKey: .summarizationProvider) ?? .local
-        self.anthropicAPIKey = try container.decodeIfPresent(String.self, forKey: .anthropicAPIKey)
-        self.anthropicModel = try container.decodeIfPresent(String.self, forKey: .anthropicModel) ?? "claude-3-5-haiku-20241022"
         self.lastLocale = try container.decodeIfPresent(String.self, forKey: .lastLocale)
         self.lowLatencyTranscription = try container.decodeIfPresent(Bool.self, forKey: .lowLatencyTranscription) ?? true
         self.lastDevice = try container.decodeIfPresent(String.self, forKey: .lastDevice)
@@ -285,7 +232,6 @@ public struct PearSettings: Codable, Sendable {
         self.dedupTriggerDebounceSeconds = try container.decodeIfPresent(Double.self, forKey: .dedupTriggerDebounceSeconds) ?? 5.0
         self.emptySessionMinChars = try container.decodeIfPresent(Int.self, forKey: .emptySessionMinChars) ?? 0
         self.emptySessionMinDurationSeconds = try container.decodeIfPresent(Double.self, forKey: .emptySessionMinDurationSeconds) ?? 0
-        self.topicExtractionMinSegments = try container.decodeIfPresent(Int.self, forKey: .topicExtractionMinSegments) ?? 3
         self.retentionDays = try container.decodeIfPresent(Int.self, forKey: .retentionDays) ?? 0
         // Absent in a settings file written before #109's timer: default
         // on, so an upgraded install gets automatic recovery from `error`.

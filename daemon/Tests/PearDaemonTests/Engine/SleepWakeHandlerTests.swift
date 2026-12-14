@@ -93,15 +93,8 @@ struct SleepWakeHandlerTests {
     ) {
         let actualRepo = repo ?? MockTranscriptRepository()
         let perms = MockPermissionService()
-        let summarizer = MockSummarizationService()
         let af = audioFactory ?? MockAudioSourceFactory()
         let del = delegate ?? MockRecordingEngineDelegate()
-        let coordinator = RollingSummaryCoordinator(
-            repository: actualRepo,
-            summarizer: summarizer,
-            triggerCount: 100,
-            timeThreshold: 3600
-        )
 
         // U12 thresholds disabled by default in this suite — these tests
         // pre-date U12 and assert post-rollover sessions remain visible
@@ -111,7 +104,6 @@ struct SleepWakeHandlerTests {
         let engine = RecordingEngine(
             repository: actualRepo,
             permissionService: perms,
-            summaryCoordinator: coordinator,
             audioSourceFactory: af,
             speechRecognizerFactory: recognizerFactory,
             delegate: del,
@@ -198,21 +190,13 @@ struct SleepWakeHandlerTests {
         await MainActor.run { perms.denyAll() }
 
         let repo = MockTranscriptRepository()
-        let summarizer = MockSummarizationService()
         let af = MockAudioSourceFactory()
         let rf = MockSpeechRecognizerFactory()
         let del = MockRecordingEngineDelegate()
-        let coordinator = RollingSummaryCoordinator(
-            repository: repo,
-            summarizer: summarizer,
-            triggerCount: 100,
-            timeThreshold: 3600
-        )
         let power = MockPowerAssertion()
         let engine = RecordingEngine(
             repository: repo,
             permissionService: perms,
-            summaryCoordinator: coordinator,
             audioSourceFactory: af,
             speechRecognizerFactory: rf,
             delegate: del,
@@ -361,21 +345,13 @@ struct SleepWakeHandlerTests {
         }
 
         let repo = MockTranscriptRepository()
-        let summarizer = MockSummarizationService()
         let af = MockAudioSourceFactory()
         let del = MockRecordingEngineDelegate()
-        let coordinator = RollingSummaryCoordinator(
-            repository: repo,
-            summarizer: summarizer,
-            triggerCount: 100,
-            timeThreshold: 3600
-        )
         let power = MockPowerAssertion()
         let perms = await MainActor.run { MockPermissionService() }
         let engine = RecordingEngine(
             repository: repo,
             permissionService: perms,
-            summaryCoordinator: coordinator,
             audioSourceFactory: af,
             speechRecognizerFactory: rf,
             delegate: del,
@@ -450,21 +426,13 @@ struct SleepWakeHandlerTests {
         }
 
         let repo = MockTranscriptRepository()
-        let summarizer = MockSummarizationService()
         let af = MockAudioSourceFactory()
         let del = MockRecordingEngineDelegate()
-        let coordinator = RollingSummaryCoordinator(
-            repository: repo,
-            summarizer: summarizer,
-            triggerCount: 100,
-            timeThreshold: 3600
-        )
         let power = MockPowerAssertion()
         let perms = await MainActor.run { MockPermissionService() }
         let engine = RecordingEngine(
             repository: repo,
             permissionService: perms,
-            summaryCoordinator: coordinator,
             audioSourceFactory: af,
             speechRecognizerFactory: rf,
             delegate: del,

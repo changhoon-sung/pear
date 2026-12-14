@@ -16,17 +16,10 @@ struct RuntimeGatesTests {
         sysDiarizer: (any DiarizationService)? = nil
     ) -> (RecordingEngine, MockTranscriptRepository, MockRecordingEngineDelegate) {
         let repo = MockTranscriptRepository()
-        let coordinator = RollingSummaryCoordinator(
-            repository: repo,
-            summarizer: MockSummarizationService(),
-            triggerCount: 100,
-            timeThreshold: 3600
-        )
         let delegate = MockRecordingEngineDelegate()
         let engine = RecordingEngine(
             repository: repo,
             permissionService: MockPermissionService(),
-            summaryCoordinator: coordinator,
             audioSourceFactory: MockAudioSourceFactory(),
             speechRecognizerFactory: MockSpeechRecognizerFactory(),
             delegate: delegate,
@@ -138,16 +131,9 @@ struct RuntimeGatesTests {
     func lateSubscriberReplay() async throws {
         let gate = MockTranscriptionModelGate(outcome: .unavailable(reason: "unsupported hw"))
         let repo = MockTranscriptRepository()
-        let coordinator = RollingSummaryCoordinator(
-            repository: repo,
-            summarizer: MockSummarizationService(),
-            triggerCount: 100,
-            timeThreshold: 3600
-        )
         let engine = await RecordingEngine(
             repository: repo,
             permissionService: MockPermissionService(),
-            summaryCoordinator: coordinator,
             audioSourceFactory: MockAudioSourceFactory(),
             speechRecognizerFactory: MockSpeechRecognizerFactory(),
             transcriptionGate: gate

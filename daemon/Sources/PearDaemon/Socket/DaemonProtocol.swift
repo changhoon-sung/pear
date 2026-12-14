@@ -159,11 +159,9 @@ public struct DaemonEvent: Codable, Sendable {
     public var sys: Float?
     public var sessionId: String?
     public var sequenceNumber: Int?
-    public var title: String?
     public var message: String?
     public var transient: Bool?
     public var recording: Bool?
-    public var modelProcessing: Bool?
     public var startedAt: Double?
 
     /// U10 — pause-state event payload.
@@ -208,11 +206,9 @@ public struct DaemonEvent: Codable, Sendable {
         sys: Float? = nil,
         sessionId: String? = nil,
         sequenceNumber: Int? = nil,
-        title: String? = nil,
         message: String? = nil,
         transient: Bool? = nil,
         recording: Bool? = nil,
-        modelProcessing: Bool? = nil,
         startedAt: Double? = nil,
         paused: Bool? = nil,
         pausedIndefinitely: Bool? = nil,
@@ -238,11 +234,9 @@ public struct DaemonEvent: Codable, Sendable {
         self.sys = sys
         self.sessionId = sessionId
         self.sequenceNumber = sequenceNumber
-        self.title = title
         self.message = message
         self.transient = transient
         self.recording = recording
-        self.modelProcessing = modelProcessing
         self.startedAt = startedAt
         self.paused = paused
         self.pausedIndefinitely = pausedIndefinitely

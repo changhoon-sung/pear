@@ -29,17 +29,9 @@ struct AutoStartTests {
     ) {
         let repo = repository ?? MockTranscriptRepository()
         let perms = permissionService ?? MockPermissionService()
-        let summarizer = MockSummarizationService()
         let af = audioFactory ?? MockAudioSourceFactory()
         let rf = recognizerFactory ?? MockSpeechRecognizerFactory()
         let del = delegate ?? MockRecordingEngineDelegate()
-
-        let coordinator = RollingSummaryCoordinator(
-            repository: repo,
-            summarizer: summarizer,
-            triggerCount: 100,
-            timeThreshold: 3600
-        )
 
         // U12 thresholds disabled — auto-start tests pre-date U12 and
         // assert orphan-sweep observations (e.g. orphan ends as
@@ -48,7 +40,6 @@ struct AutoStartTests {
         let engine = RecordingEngine(
             repository: repo,
             permissionService: perms,
-            summaryCoordinator: coordinator,
             audioSourceFactory: af,
             speechRecognizerFactory: rf,
             delegate: del,

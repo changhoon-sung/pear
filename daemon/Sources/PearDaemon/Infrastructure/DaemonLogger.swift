@@ -12,9 +12,6 @@ public enum DaemonLogger {
     /// Socket server events.
     public static let socket = Logger(subsystem: "com.pear.daemon", category: "socket")
 
-    /// Summarization events.
-    public static let summary = Logger(subsystem: "com.pear.daemon", category: "summary")
-
     /// Diarization scheduling / windowing events.
     public static let diarization = Logger(subsystem: "com.pear.daemon", category: "diarization")
 }

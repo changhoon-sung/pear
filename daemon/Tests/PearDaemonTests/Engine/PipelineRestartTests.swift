@@ -66,22 +66,13 @@ struct PipelineRestartTests {
     ) {
         let actualRepo = repo ?? MockTranscriptRepository()
         let perms = MockPermissionService()
-        let summarizer = MockSummarizationService()
         let af = audioFactory ?? MockAudioSourceFactory()
         let del = delegate ?? MockRecordingEngineDelegate()
-
-        let coordinator = RollingSummaryCoordinator(
-            repository: actualRepo,
-            summarizer: summarizer,
-            triggerCount: 100,
-            timeThreshold: 3600
-        )
 
         let sleepClosure = Self.makeSleep(sleep)
         let engine = RecordingEngine(
             repository: actualRepo,
             permissionService: perms,
-            summaryCoordinator: coordinator,
             audioSourceFactory: af,
             speechRecognizerFactory: recognizerFactory,
             delegate: del,
@@ -372,19 +363,11 @@ struct PipelineRestartTests {
 
         let repo = MockTranscriptRepository()
         let perms = await MainActor.run { MockPermissionService() }
-        let summarizer = MockSummarizationService()
         let af = MockAudioSourceFactory()
         let del = MockRecordingEngineDelegate()
-        let coordinator = RollingSummaryCoordinator(
-            repository: repo,
-            summarizer: summarizer,
-            triggerCount: 100,
-            timeThreshold: 3600
-        )
         let engine = RecordingEngine(
             repository: repo,
             permissionService: perms,
-            summaryCoordinator: coordinator,
             audioSourceFactory: af,
             speechRecognizerFactory: rf,
             delegate: del,
@@ -546,19 +529,11 @@ struct PipelineRestartTests {
         let af = ThrowOnSecondAndThirdFactory()
         let repo = MockTranscriptRepository()
         let perms = await MainActor.run { MockPermissionService() }
-        let summarizer = MockSummarizationService()
         let delegate = MockRecordingEngineDelegate()
-        let coordinator = RollingSummaryCoordinator(
-            repository: repo,
-            summarizer: summarizer,
-            triggerCount: 100,
-            timeThreshold: 3600
-        )
         let recorder = SleepRecorder()
         let engine = RecordingEngine(
             repository: repo,
             permissionService: perms,
-            summaryCoordinator: coordinator,
             audioSourceFactory: af,
             speechRecognizerFactory: rf,
             delegate: delegate,

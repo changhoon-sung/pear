@@ -2,7 +2,7 @@ import Foundation
 
 /// Protocol for transcript persistence operations.
 ///
-/// Implementations handle storage of sessions, segments, and summaries.
+/// Implementations handle storage of sessions and segments.
 /// All operations are async and can throw database errors.
 public protocol TranscriptRepository: Sendable {
     // MARK: - Sessions
@@ -162,20 +162,6 @@ public protocol TranscriptRepository: Sendable {
     /// - Returns: Number of segments.
     func segmentCount(for sessionId: UUID) async throws -> Int
 
-    /// Count only canonical (non-duplicate) segments in a session.
-    /// Used by `RollingSummaryCoordinator` (PR #36 review): the LLM
-    /// extraction gate is defined in terms of *meaningful* content, not
-    /// total rows. After U11's cross-source dedup runs, a Zoom-style
-    /// session may carry mic+sys rows for the same speech and only the
-    /// sys rows are canonical — counting both inflates the gate.
-    ///
-    /// Implemented as `SELECT COUNT(*) FROM segments WHERE sessionId = ?
-    /// AND duplicate_of IS NULL`.
-    ///
-    /// - Parameter sessionId: The session ID.
-    /// - Returns: Number of segments where `duplicateOf IS NULL`.
-    func nonDuplicateSegmentCount(for sessionId: UUID) async throws -> Int
-
     /// Largest `sequenceNumber` already persisted for `sessionId`. Returns
     /// 0 when the session has no segments yet (so callers can use
     /// `currentSequenceNumber = max + 1` on the next save without a
@@ -246,43 +232,6 @@ public protocol TranscriptRepository: Sendable {
     /// diarization merge (#61) as windows finalize; a single targeted UPDATE
     /// that leaves all other columns intact. Passing `nil` clears the label.
     func updateSpeaker(segmentId: UUID, speakerId: UUID?) async throws
-
-    // MARK: - Summaries
-
-    /// Save a summary.
-    ///
-    /// - Parameter summary: The summary to save.
-    func saveSummary(_ summary: Summary) async throws
-
-    /// Retrieve all summaries for a session, ordered by creation time.
-    ///
-    /// - Parameter sessionId: The session ID.
-    /// - Returns: Array of summaries.
-    func summaries(for sessionId: UUID) async throws -> [Summary]
-
-    /// Get the most recent summary for a session.
-    ///
-    /// - Parameter sessionId: The session ID.
-    /// - Returns: The latest summary if any exist.
-    func latestSummary(for sessionId: UUID) async throws -> Summary?
-
-    // MARK: - Topics
-
-    /// Save a topic. Defensive: if the parent session has been pruned
-    /// (deleted) between the LLM call's start and this write, the insert
-    /// is silently skipped and no FK constraint violation is raised. See
-    /// U12 — `RollingSummaryCoordinator` runs LLM calls asynchronously
-    /// against a session that may have been deleted by the empty-session
-    /// pruner mid-call.
-    ///
-    /// - Parameter topic: The topic to save.
-    func saveTopic(_ topic: Topic) async throws
-
-    /// Retrieve all topics for a session, ordered by segment range start.
-    ///
-    /// - Parameter sessionId: The session ID.
-    /// - Returns: Array of topics in order.
-    func topics(for sessionId: UUID) async throws -> [Topic]
 
     // MARK: - U12 Empty-Session Prune + Retention
 

@@ -11,8 +11,6 @@ actor MockTranscriptRepository: TranscriptRepository {
 
     private var sessions: [UUID: Session] = [:]
     private var segments: [UUID: [StoredSegment]] = [:]
-    private var summaries: [UUID: [Summary]] = [:]
-    private var topics: [UUID: [Topic]] = [:]
 
     // MARK: - Failure-injection knobs (test-only)
     //
@@ -65,7 +63,6 @@ actor MockTranscriptRepository: TranscriptRepository {
         )
         sessions[session.id] = session
         segments[session.id] = []
-        summaries[session.id] = []
         return session
     }
 
@@ -111,7 +108,6 @@ actor MockTranscriptRepository: TranscriptRepository {
         )
         sessions[fresh.id] = fresh
         segments[fresh.id] = []
-        summaries[fresh.id] = []
         return fresh
     }
 
@@ -130,7 +126,6 @@ actor MockTranscriptRepository: TranscriptRepository {
         )
         sessions[fresh.id] = fresh
         segments[fresh.id] = []
-        summaries[fresh.id] = []
         return fresh
     }
 
@@ -209,8 +204,6 @@ actor MockTranscriptRepository: TranscriptRepository {
     func deleteSession(_ id: UUID) async throws {
         sessions.removeValue(forKey: id)
         segments.removeValue(forKey: id)
-        summaries.removeValue(forKey: id)
-        topics.removeValue(forKey: id)
     }
 
     // MARK: - Segments
@@ -250,10 +243,6 @@ actor MockTranscriptRepository: TranscriptRepository {
 
     func segmentCount(for sessionId: UUID) async throws -> Int {
         segments[sessionId]?.count ?? 0
-    }
-
-    func nonDuplicateSegmentCount(for sessionId: UUID) async throws -> Int {
-        (segments[sessionId] ?? []).filter { $0.duplicateOf == nil }.count
     }
 
     func maxSegmentSequence(for sessionId: UUID) async throws -> Int {
@@ -391,38 +380,6 @@ actor MockTranscriptRepository: TranscriptRepository {
         }
     }
 
-    // MARK: - Summaries
-
-    func saveSummary(_ summary: Summary) async throws {
-        // Defensive write — match SQLite repo: only persist when parent
-        // session still exists. Mirrors U12's pre-check pattern so tests
-        // catching pruner-aware behavior see the same shape.
-        guard sessions[summary.sessionId] != nil else { return }
-        summaries[summary.sessionId, default: []].append(summary)
-    }
-
-    func summaries(for sessionId: UUID) async throws -> [Summary] {
-        (summaries[sessionId] ?? []).sorted { $0.createdAt < $1.createdAt }
-    }
-
-    func latestSummary(for sessionId: UUID) async throws -> Summary? {
-        summaries[sessionId]?.max { $0.createdAt < $1.createdAt }
-    }
-
-    // MARK: - Topics
-
-    func saveTopic(_ topic: Topic) async throws {
-        // Defensive write — match SQLite repo: only persist when parent
-        // session still exists. The empty-session pruner may have deleted
-        // the session between the LLM call's start and this insert.
-        guard sessions[topic.sessionId] != nil else { return }
-        topics[topic.sessionId, default: []].append(topic)
-    }
-
-    func topics(for sessionId: UUID) async throws -> [Topic] {
-        (topics[sessionId] ?? []).sorted { $0.segmentRange.lowerBound < $1.segmentRange.lowerBound }
-    }
-
     // MARK: - U12 Empty-Session Prune + Retention
 
     func maybeDeleteIfEmpty(
@@ -449,8 +406,6 @@ actor MockTranscriptRepository: TranscriptRepository {
 
         sessions.removeValue(forKey: sessionId)
         segments.removeValue(forKey: sessionId)
-        summaries.removeValue(forKey: sessionId)
-        topics.removeValue(forKey: sessionId)
         return true
     }
 
@@ -499,8 +454,6 @@ actor MockTranscriptRepository: TranscriptRepository {
         for id in toDelete {
             sessions.removeValue(forKey: id)
             segments.removeValue(forKey: id)
-            summaries.removeValue(forKey: id)
-            topics.removeValue(forKey: id)
         }
         return toDelete.count
     }
@@ -512,6 +465,5 @@ actor MockTranscriptRepository: TranscriptRepository {
     func seed(_ session: Session) {
         sessions[session.id] = session
         if segments[session.id] == nil { segments[session.id] = [] }
-        if summaries[session.id] == nil { summaries[session.id] = [] }
     }
 }

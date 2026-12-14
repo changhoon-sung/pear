@@ -60,19 +60,11 @@ struct SystemAudioRecoveryTests {
     ) {
         let repo = MockTranscriptRepository()
         let perms = MockPermissionService()
-        let summarizer = MockSummarizationService()
         let af = MockAudioSourceFactory()
         let del = MockRecordingEngineDelegate()
-        let coordinator = RollingSummaryCoordinator(
-            repository: repo,
-            summarizer: summarizer,
-            triggerCount: 100,
-            timeThreshold: 3600
-        )
         let engine = RecordingEngine(
             repository: repo,
             permissionService: perms,
-            summaryCoordinator: coordinator,
             audioSourceFactory: af,
             speechRecognizerFactory: recognizerFactory,
             delegate: del,
@@ -364,19 +356,11 @@ struct SystemAudioRecoveryTests {
 
         let repo = MockTranscriptRepository()
         let perms = await MainActor.run { MockPermissionService() }
-        let summarizer = MockSummarizationService()
         let af = MockAudioSourceFactory()
         let del = MockRecordingEngineDelegate()
-        let coordinator = RollingSummaryCoordinator(
-            repository: repo,
-            summarizer: summarizer,
-            triggerCount: 100,
-            timeThreshold: 3600
-        )
         let engine = RecordingEngine(
             repository: repo,
             permissionService: perms,
-            summaryCoordinator: coordinator,
             audioSourceFactory: af,
             speechRecognizerFactory: rf,
             delegate: del,
@@ -407,4 +391,3 @@ struct SystemAudioRecoveryTests {
         #expect(sysCalls == 1)
     }
 }
-

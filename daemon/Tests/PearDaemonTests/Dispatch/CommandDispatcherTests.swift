@@ -12,18 +12,10 @@ struct CommandDispatcherTests {
         broadcaster: EventBroadcaster
     ) {
         let repo = MockTranscriptRepository()
-        let summarizer = MockSummarizationService()
-        let coordinator = RollingSummaryCoordinator(
-            repository: repo,
-            summarizer: summarizer,
-            triggerCount: 100,
-            timeThreshold: 3600
-        )
 
         let engine = RecordingEngine(
             repository: repo,
             permissionService: MockPermissionService(),
-            summaryCoordinator: coordinator,
             audioSourceFactory: MockAudioSourceFactory(),
             speechRecognizerFactory: MockSpeechRecognizerFactory()
         )
@@ -347,22 +339,14 @@ struct CommandDispatcherTests {
         // the backoff loop, then call demarcate via the dispatcher.
         let repo = MockTranscriptRepository()
         let perms = MockPermissionService()
-        let summarizer = MockSummarizationService()
         let af = MockAudioSourceFactory()
         let rf = MockSpeechRecognizerFactory()
         rf.handle.errorToThrow = SpeechRecognitionError.recognitionFailed("test failure")
         let del = MockRecordingEngineDelegate()
 
-        let coordinator = RollingSummaryCoordinator(
-            repository: repo,
-            summarizer: summarizer,
-            triggerCount: 100,
-            timeThreshold: 3600
-        )
         let engine = RecordingEngine(
             repository: repo,
             permissionService: perms,
-            summaryCoordinator: coordinator,
             audioSourceFactory: af,
             speechRecognizerFactory: rf,
             delegate: del,
@@ -402,10 +386,6 @@ struct CommandDispatcherTests {
         RecordingEngine(
             repository: MockTranscriptRepository(),
             permissionService: MockPermissionService(),
-            summaryCoordinator: RollingSummaryCoordinator(
-                repository: MockTranscriptRepository(),
-                summarizer: MockSummarizationService()
-            ),
             audioSourceFactory: MockAudioSourceFactory(),
             speechRecognizerFactory: MockSpeechRecognizerFactory()
         )

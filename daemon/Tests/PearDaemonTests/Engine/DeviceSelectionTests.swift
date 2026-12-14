@@ -27,16 +27,9 @@ struct DeviceSelectionTests {
         let repo = MockTranscriptRepository()
         let af = audioFactory ?? MockAudioSourceFactory()
         let del = delegate ?? MockRecordingEngineDelegate()
-        let coordinator = RollingSummaryCoordinator(
-            repository: repo,
-            summarizer: MockSummarizationService(),
-            triggerCount: 100,
-            timeThreshold: 3600
-        )
         let engine = RecordingEngine(
             repository: repo,
             permissionService: MockPermissionService(),
-            summaryCoordinator: coordinator,
             audioSourceFactory: af,
             speechRecognizerFactory: MockSpeechRecognizerFactory(),
             delegate: del,

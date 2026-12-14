@@ -391,36 +391,29 @@ struct EmptySessionPruneTests {
         let id = try await insertClosedSession(
             in: dbQueue, startedAt: started, endedAt: ended
         )
-        // Empty-session: zero segments, but seed a topic + summary so we
-        // can verify cascade.
-        let topic = Topic(
-            id: UUID(),
-            sessionId: id,
-            title: "T",
-            summary: "S",
-            segmentRange: 1...1,
-            createdAt: Date()
-        )
-        try await repo.saveTopic(topic)
-        let summary = Summary(
-            id: UUID(),
-            sessionId: id,
-            content: "X",
-            summaryType: .rolling,
-            segmentRangeStart: 1,
-            segmentRangeEnd: 1,
-            modelId: "test",
-            createdAt: Date()
-        )
-        try await repo.saveSummary(summary)
+        // Preserve cascade coverage for legacy archives without using retired writers.
+        try await dbQueue.write { db in
+            try db.execute(sql: """
+                INSERT INTO topics (id, sessionId, title, summary, segmentRangeStart, segmentRangeEnd, createdAt)
+                VALUES ('t', ?, 'Title', 'Text', 1, 1, 0)
+                """, arguments: [id.uuidString])
+            try db.execute(sql: """
+                INSERT INTO summaries (id, sessionId, content, segmentRangeStart, segmentRangeEnd, modelId, createdAt)
+                VALUES ('s', ?, 'Text', 1, 1, 'legacy', 0)
+                """, arguments: [id.uuidString])
+        }
 
         let deleted = try await repo.maybeDeleteIfEmpty(
             sessionId: id, minChars: 20, minDurationSeconds: 3.0
         )
         #expect(deleted == true)
         #expect(try await repo.session(id) == nil)
-        #expect(try await repo.topics(for: id).isEmpty)
-        #expect(try await repo.summaries(for: id).isEmpty)
+        try await dbQueue.read { db in
+            let topics = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM topics")
+            let summaries = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM summaries")
+            #expect(topics == 0)
+            #expect(summaries == 0)
+        }
     }
 
     // MARK: - Retention policy
@@ -452,20 +445,19 @@ struct EmptySessionPruneTests {
             endedAt: oldStarted.addingTimeInterval(1),
             sequenceNumber: 1
         )
-        try await repo.saveTopic(Topic(
-            id: UUID(),
-            sessionId: oldId,
-            title: "old",
-            summary: "old",
-            segmentRange: 1...1,
-            createdAt: Date()
-        ))
+        try await dbQueue.write { db in
+            try db.execute(sql: """
+                INSERT INTO topics (id, sessionId, title, summary, segmentRangeStart, segmentRangeEnd, createdAt)
+                VALUES ('t', ?, 'old', 'old', 1, 1, 0)
+                """, arguments: [oldId.uuidString])
+        }
 
         let deletedCount = try await repo.applyRetentionPolicy(retentionDays: 90)
         #expect(deletedCount == 1)
         #expect(try await repo.session(oldId) == nil)
         #expect(try await repo.session(recentId) != nil)
-        #expect(try await repo.topics(for: oldId).isEmpty)
+        let remaining = try await dbQueue.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM topics") }
+        #expect(remaining == 0)
         #expect(try await repo.segments(for: oldId).isEmpty)
     }
 
@@ -500,48 +492,5 @@ struct EmptySessionPruneTests {
         let deletedCount = try await repo.applyRetentionPolicy(retentionDays: 0)
         #expect(deletedCount == 0)
         #expect(try await repo.session(oldId) != nil)
-    }
-
-    // MARK: - Defensive topic / summary writes
-
-    @Test("Defensive: saveTopic against deleted session is a no-op")
-    func saveTopicNoOpsOnDeletedSession() async throws {
-        let dbQueue = try DatabaseConfiguration.makeInMemoryQueue()
-        let repo = SQLiteTranscriptRepository(dbQueue: dbQueue)
-
-        let id = UUID()  // Session that does not exist in the DB.
-        let topic = Topic(
-            id: UUID(),
-            sessionId: id,
-            title: "T",
-            summary: "S",
-            segmentRange: 1...1,
-            createdAt: Date()
-        )
-        // Must not throw — the defensive pre-check returns silently.
-        try await repo.saveTopic(topic)
-
-        let topics = try await repo.topics(for: id)
-        #expect(topics.isEmpty)
-    }
-
-    @Test("Defensive: saveSummary against deleted session is a no-op")
-    func saveSummaryNoOpsOnDeletedSession() async throws {
-        let dbQueue = try DatabaseConfiguration.makeInMemoryQueue()
-        let repo = SQLiteTranscriptRepository(dbQueue: dbQueue)
-
-        let id = UUID()
-        let summary = Summary(
-            id: UUID(),
-            sessionId: id,
-            content: "S",
-            summaryType: .rolling,
-            segmentRangeStart: 1,
-            segmentRangeEnd: 1,
-            modelId: "test",
-            createdAt: Date()
-        )
-        try await repo.saveSummary(summary)
-        #expect(try await repo.summaries(for: id).isEmpty)
     }
 }

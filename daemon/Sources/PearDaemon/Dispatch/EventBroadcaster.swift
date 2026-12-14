@@ -5,9 +5,7 @@ public enum EventType: String, Sendable, Codable, CaseIterable {
     case partial
     case level
     case segment
-    case topics
     case status
-    case modelProcessing
     case error
     /// #61 — a transcript segment had a speaker assigned (or revised) by the
     /// diarization merge. Carries `sessionId`, `sequenceNumber`, `speakerId`.
@@ -124,23 +122,10 @@ public actor EventBroadcaster: RecordingEngineDelegate, HealthPulseReporting {
                 startedAt: segment.startedAt.timeIntervalSince1970
             ))
 
-        case .topicsUpdated(let topics):
-            // Send just the titles as a simple signal; clients query DB for full data
-            return (.topics, DaemonEvent(
-                event: "topics",
-                title: topics.map(\.title).joined(separator: ", ")
-            ))
-
         case .statusChanged(let status):
             return (.status, DaemonEvent(
                 event: "status",
                 recording: status == .recording
-            ))
-
-        case .modelProcessing(let isProcessing):
-            return (.modelProcessing, DaemonEvent(
-                event: "model_processing",
-                modelProcessing: isProcessing
             ))
 
         case .error(let message, let isTransient):

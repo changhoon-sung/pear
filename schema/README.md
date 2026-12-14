@@ -143,6 +143,10 @@ path, analyzer time included.
 
 ### summaries
 
+Pear preserves the original `summaries` and `topics` tables so existing
+archives can open without a destructive migration. Only historical sessions
+may contain rows. Deleting a session still cascades to both tables.
+
 | Column            | Type    | Notes                                  |
 |-------------------|---------|----------------------------------------|
 | id                | TEXT PK | UUID                                   |

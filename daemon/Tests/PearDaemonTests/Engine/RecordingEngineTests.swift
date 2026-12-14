@@ -11,7 +11,6 @@ struct RecordingEngineTests {
     @MainActor
     private func makeEngine(
         permissionService: MockPermissionService? = nil,
-        summarizer: MockSummarizationService? = nil,
         audioFactory: MockAudioSourceFactory? = nil,
         recognizerFactory: MockSpeechRecognizerFactory? = nil,
         delegate: MockRecordingEngineDelegate? = nil
@@ -19,24 +18,15 @@ struct RecordingEngineTests {
         engine: RecordingEngine,
         repo: MockTranscriptRepository,
         permissions: MockPermissionService,
-        summarizer: MockSummarizationService,
         audioFactory: MockAudioSourceFactory,
         recognizerFactory: MockSpeechRecognizerFactory,
         delegate: MockRecordingEngineDelegate
     ) {
         let repo = MockTranscriptRepository()
         let perms = permissionService ?? MockPermissionService()
-        let summ = summarizer ?? MockSummarizationService()
         let af = audioFactory ?? MockAudioSourceFactory()
         let rf = recognizerFactory ?? MockSpeechRecognizerFactory()
         let del = delegate ?? MockRecordingEngineDelegate()
-
-        let coordinator = RollingSummaryCoordinator(
-            repository: repo,
-            summarizer: summ,
-            triggerCount: 100,  // High threshold to avoid accidental triggers in basic tests
-            timeThreshold: 3600
-        )
 
         // U12 thresholds disabled — these baseline engine tests pre-date
         // U12 and assert post-stop session presence (e.g. status ==
@@ -45,7 +35,6 @@ struct RecordingEngineTests {
         let engine = RecordingEngine(
             repository: repo,
             permissionService: perms,
-            summaryCoordinator: coordinator,
             audioSourceFactory: af,
             speechRecognizerFactory: rf,
             delegate: del,
@@ -54,13 +43,13 @@ struct RecordingEngineTests {
             retentionDays: 0
         )
 
-        return (engine, repo, perms, summ, af, rf, del)
+        return (engine, repo, perms, af, rf, del)
     }
 
     // MARK: - Start / Status
 
     @Test func startCreatesSessionAndTransitionsToRecording() async throws {
-        let (engine, repo, _, _, _, _, delegate) = await makeEngine()
+        let (engine, repo, _, _, _, delegate) = await makeEngine()
 
         let session = try await engine.start(locale: Locale(identifier: "en_US"))
 
@@ -89,7 +78,7 @@ struct RecordingEngineTests {
             RecognizerResult(text: "hello", isFinal: false, source: .microphone)
         ]
 
-        let (engine, _, _, _, _, _, delegate) = await makeEngine(recognizerFactory: rf)
+        let (engine, _, _, _, _, delegate) = await makeEngine(recognizerFactory: rf)
 
         _ = try await engine.start()
 
@@ -110,7 +99,7 @@ struct RecordingEngineTests {
             RecognizerResult(text: "hello world", isFinal: true, confidence: 0.95, source: .microphone)
         ]
 
-        let (engine, repo, _, _, _, _, delegate) = await makeEngine(recognizerFactory: rf)
+        let (engine, repo, _, _, _, delegate) = await makeEngine(recognizerFactory: rf)
 
         let session = try await engine.start()
 
@@ -130,7 +119,7 @@ struct RecordingEngineTests {
     }
 
     @Test func stopEndsSessionAndTransitionsToIdle() async throws {
-        let (engine, repo, _, _, _, _, delegate) = await makeEngine()
+        let (engine, repo, _, _, _, delegate) = await makeEngine()
 
         let session = try await engine.start()
         await engine.stop()
@@ -156,7 +145,7 @@ struct RecordingEngineTests {
         perms.permissionStatus = .denied
         perms.microphoneAccessGranted = true
 
-        let (engine, _, _, _, _, _, _) = await makeEngine(permissionService: perms)
+        let (engine, _, _, _, _, _) = await makeEngine(permissionService: perms)
 
         _ = try await engine.start()
 
@@ -169,7 +158,7 @@ struct RecordingEngineTests {
         let perms = MockPermissionService()
         perms.denyAll()
 
-        let (engine, _, _, _, _, _, delegate) = await makeEngine(permissionService: perms)
+        let (engine, _, _, _, _, delegate) = await makeEngine(permissionService: perms)
 
         await #expect(throws: RecordingEngineError.self) {
             _ = try await engine.start()
@@ -186,86 +175,6 @@ struct RecordingEngineTests {
         #expect(perms.microphoneAccessRequested)
     }
 
-    @Test func segmentsTriggerSummaryCoordinator() async throws {
-        let repo = MockTranscriptRepository()
-        let summarizer = MockSummarizationService()
-        let del = MockRecordingEngineDelegate()
-        let af = MockAudioSourceFactory()
-        let rf = MockSpeechRecognizerFactory()
-        let perms = await MainActor.run { MockPermissionService() }
-
-        let coordinator = RollingSummaryCoordinator(
-            repository: repo,
-            summarizer: summarizer,
-            triggerCount: 1,  // Trigger on every segment
-            timeThreshold: 0,
-            // U12 gates topic extraction by min segment count; this test
-            // only saves a single segment so we must lower the gate.
-            minSegmentsForExtraction: 1
-        )
-
-        let engine = RecordingEngine(
-            repository: repo,
-            permissionService: perms,
-            summaryCoordinator: coordinator,
-            audioSourceFactory: af,
-            speechRecognizerFactory: rf,
-            delegate: del
-        )
-
-        // Set up a final result to trigger summarization
-        rf.handle.resultsToYield = [
-            RecognizerResult(text: "test segment", isFinal: true, source: .microphone)
-        ]
-
-        _ = try await engine.start()
-        try await Task.sleep(for: .milliseconds(100))
-
-        let callCount = await summarizer.summarizeCallCount
-        #expect(callCount >= 1)
-
-        await engine.stop()
-    }
-
-    @Test func modelProcessingEventsEmittedDuringSummarization() async throws {
-        let repo = MockTranscriptRepository()
-        let summarizer = MockSummarizationService()
-        let del = MockRecordingEngineDelegate()
-        let af = MockAudioSourceFactory()
-        let rf = MockSpeechRecognizerFactory()
-        let perms = await MainActor.run { MockPermissionService() }
-
-        let coordinator = RollingSummaryCoordinator(
-            repository: repo,
-            summarizer: summarizer,
-            triggerCount: 1,
-            timeThreshold: 0
-        )
-
-        let engine = RecordingEngine(
-            repository: repo,
-            permissionService: perms,
-            summaryCoordinator: coordinator,
-            audioSourceFactory: af,
-            speechRecognizerFactory: rf,
-            delegate: del
-        )
-
-        rf.handle.resultsToYield = [
-            RecognizerResult(text: "test segment", isFinal: true, source: .microphone)
-        ]
-
-        _ = try await engine.start()
-        try await Task.sleep(for: .milliseconds(100))
-
-        let processingStates = await del.modelProcessingStates
-        // Should have true (start) and false (end)
-        #expect(processingStates.contains(true))
-        #expect(processingStates.contains(false))
-
-        await engine.stop()
-    }
-
     @Test func errorFromRecognizerEntersRecoveringState() async throws {
         // U5: recognizer errors no longer surface directly as `.error`
         // events; they enter the restart-with-bounded-backoff path,
@@ -274,7 +183,7 @@ struct RecordingEngineTests {
         let rf = MockSpeechRecognizerFactory()
         rf.handle.errorToThrow = SpeechRecognitionError.recognitionFailed("test failure")
 
-        let (engine, _, _, _, _, _, delegate) = await makeEngine(recognizerFactory: rf)
+        let (engine, _, _, _, _, delegate) = await makeEngine(recognizerFactory: rf)
 
         _ = try await engine.start()
         try await Task.sleep(for: .milliseconds(50))
@@ -295,7 +204,7 @@ struct RecordingEngineTests {
         // emits a result long after the audio it describes; `startedAt` records
         // the emission, `capturedAt` must still land on the audio.
         let rf = MockSpeechRecognizerFactory()
-        let (engine, repo, _, _, _, _, _) = await makeEngine(recognizerFactory: rf)
+        let (engine, repo, _, _, _, _) = await makeEngine(recognizerFactory: rf)
 
         let analyzerStartedAround = Date()
         let session = try await engine.start()
@@ -333,7 +242,7 @@ struct RecordingEngineTests {
         // report no audio range. Those must still get a usable value rather
         // than a nil or an epoch date.
         let rf = MockSpeechRecognizerFactory()
-        let (engine, repo, _, _, _, _, _) = await makeEngine(recognizerFactory: rf)
+        let (engine, repo, _, _, _, _) = await makeEngine(recognizerFactory: rf)
 
         let session = try await engine.start()
         rf.micHandle.emit(RecognizerResult(text: "no range", isFinal: true, source: .microphone))
@@ -349,7 +258,7 @@ struct RecordingEngineTests {
     @Test func dualSourceSegmentsPersistIndependently() async throws {
         let rf = MockSpeechRecognizerFactory()
 
-        let (engine, repo, _, _, _, _, delegate) = await makeEngine(recognizerFactory: rf)
+        let (engine, repo, _, _, _, delegate) = await makeEngine(recognizerFactory: rf)
 
         let session = try await engine.start(systemAudio: true)
 
@@ -390,7 +299,7 @@ struct RecordingEngineTests {
     }
 
     @Test func doubleStartThrowsAlreadyRecording() async throws {
-        let (engine, _, _, _, _, _, _) = await makeEngine()
+        let (engine, _, _, _, _, _) = await makeEngine()
 
         _ = try await engine.start()
 
@@ -407,7 +316,7 @@ struct RecordingEngineTests {
             RecognizerResult(text: "", isFinal: true, source: .microphone)
         ]
 
-        let (engine, repo, _, _, _, _, _) = await makeEngine(recognizerFactory: rf)
+        let (engine, repo, _, _, _, _) = await makeEngine(recognizerFactory: rf)
 
         let session = try await engine.start()
         try await Task.sleep(for: .milliseconds(50))
@@ -539,7 +448,7 @@ struct AudioBacklogSheddingTests {
         let decoded = try JSONDecoder().decode(PearSettings.self, from: Data(json.utf8))
         #expect(decoded.audioBacklogCapSeconds == 0, "shedding must be opt-in")
     }
-    @Test @MainActor func transcriptionWithoutSummaryCoordinatorPersistsAllResults() async throws {
+    @Test @MainActor func transcriptionPersistsAllResults() async throws {
         let repo = MockTranscriptRepository()
         let recognizer = MockSpeechRecognizerFactory()
         let delegate = MockRecordingEngineDelegate()
@@ -561,9 +470,6 @@ struct AudioBacklogSheddingTests {
             try await Task.sleep(for: .milliseconds(10))
         }
         #expect(try await repo.segments(for: session.id).count == 12)
-        #expect(try await repo.latestSummary(for: session.id) == nil)
-        let events = await delegate.events
-        #expect(!events.contains { if case .modelProcessing = $0 { return true }; return false })
         await engine.stop()
     }
 
@@ -594,7 +500,7 @@ struct AudioBacklogSheddingTests {
 extension RecordingEngineTests {
     @Test(arguments: [false,true]) @MainActor
     func preserveFinalDeliveredDuringTeardown(pause: Bool) async throws {
-        let (engine, repo, _, _, _, factory, _) = await makeEngine()
+        let (engine, repo, _, _, factory, _) = await makeEngine()
         let session = try await engine.start()
         factory.micHandle.finalOnStop = RecognizerResult(text: "last words", isFinal: true)
         if pause { try await engine.pause(autoResumeSeconds: nil) } else { await engine.stop() }
