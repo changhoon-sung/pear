@@ -1,10 +1,6 @@
 package app
 
-import (
-	"strings"
-
-	"pear/internal/ui"
-)
+import "strings"
 
 const (
 	backendColumn = iota
@@ -91,15 +87,9 @@ func (m Model) engineRows(width int) []string {
 				col := cols[i]
 				var text string
 				if row < 0 {
-					text = ui.PanelTitleStyle.Render(" " + col.title)
-					if p.column == i {
-						text = ui.SelectedStyle.Render("[" + col.title + "]")
-					}
+					text = "  " + configField(col.title, p.column == i)
 				} else if row < len(col.options) {
-					text = "  " + col.options[row]
-					if col.selected == row {
-						text = ui.SelectedStyle.Render("● " + col.options[row])
-					}
+					text = configOption(col.options[row], col.selected == row, p.column == i)
 				}
 				line.WriteString(padRight(truncateToWidth(text, cell-1), cell))
 			}

@@ -17,40 +17,59 @@ func durationLabel(seconds float64) string {
 	return strconv.FormatFloat(seconds, 'f', -1, 64) + "s"
 }
 
+func configField(label string, focused bool) string {
+	if focused {
+		return ui.ConfigFocusStyle.Render(label)
+	}
+	return ui.ConfigFieldStyle.Render(label)
+}
+
+// Reserve the same two cells for the marker in every state. Changing the
+// focus never shifts a label, even in a terminal with colors disabled.
+func configOption(label string, selected, focused bool) string {
+	switch {
+	case !selected:
+		return "  " + ui.ConfigOptionStyle.Render(label)
+	case focused:
+		return ui.ConfigFocusStyle.Render("▸ " + label)
+	default:
+		return ui.ConfigMarkStyle.Render("✓ ") + ui.ConfigValueStyle.Render(label)
+	}
+}
+
 func (m Model) lengthRow(compact bool) string {
 	p := m.configPicker
 	label := "Min length"
 	if compact {
 		label = "Min"
 	}
-	name := ui.PanelTitleStyle.Render(label)
-	if p.column == lengthField {
-		name = ui.SelectedStyle.Render("[" + label + "]")
-	}
-	row := ui.FooterKeyStyle.Render("m") + " " + name + "  "
+	focused := p.column == lengthField
+	row := ui.FooterKeyStyle.Render("m") + " " + configField(label, focused) + "  "
 	current := durationLabel(p.minimum)
 	if p.digits != "" {
-		return row + ui.SelectedStyle.Render(p.digits+"s")
+		current = p.digits + "s"
 	}
+	selected := configOption(current, true, focused)
 	if compact || m.width < 54 {
-		return row + ui.SelectedStyle.Render(current)
+		return row + selected
 	}
+
 	var options []string
 	preset := false
 	for _, v := range durationPresets {
-		item := durationLabel(v)
 		if p.minimum == v {
-			item = ui.SelectedStyle.Render("● " + item)
+			options = append(options, selected)
 			preset = true
+		} else {
+			options = append(options, configOption(durationLabel(v), false, false))
 		}
-		options = append(options, item)
 	}
 	if !preset {
-		options = append(options, ui.SelectedStyle.Render("● "+current))
+		options = append(options, selected)
 	}
-	full := row + strings.Join(options, "   ")
+	full := row + strings.Join(options, "  ")
 	if lipgloss.Width(full) > m.width {
-		return row + ui.SelectedStyle.Render(current)
+		return row + selected
 	}
 	return full
 }

@@ -29,6 +29,13 @@ var (
 	DividerStyle  = lipgloss.NewStyle().Foreground(colorDivider)
 	SelectedStyle = lipgloss.NewStyle().Foreground(colorSelectedInk).Background(colorSelection).Bold(true)
 
+	// Focus and selected values have different weights in the config grid.
+	ConfigFocusStyle  = lipgloss.NewStyle().Foreground(ColorPear).Bold(true)
+	ConfigFieldStyle  = DimStyle.Bold(true)
+	ConfigValueStyle  = lipgloss.NewStyle().Foreground(colorText)
+	ConfigMarkStyle   = lipgloss.NewStyle().Foreground(colorMic)
+	ConfigOptionStyle = DimStyle
+
 	PanelTitleStyle       = TitleStyle
 	PanelTitleActiveStyle = TitleStyle
 	FooterKeyStyle        = lipgloss.NewStyle().Foreground(ColorYellow).Bold(true)
