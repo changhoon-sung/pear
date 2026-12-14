@@ -8,7 +8,7 @@ For example, during a design review you can ask your agent to follow the discuss
 
 Use an Apple Silicon Mac running macOS 26 or later. Building from source requires Xcode 27 with the macOS 27 SDK and Go 1.24 or newer.
 
-From the project root, run `make install` to install `pear` and `pear-daemon` in `~/.local/bin`. If you have an older archive, [import it before the first launch](docs/import.md).
+From the project root, run `make install` to install `pear` and `pear-daemon` in `~/.local/bin`.
 
 ```sh
 ~/.local/bin/pear
