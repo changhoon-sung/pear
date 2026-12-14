@@ -515,19 +515,8 @@ struct SleepWakeHandlerTests {
 
     // MARK: - PR #35 issue 1: sequence-number rehydration on wake-reuse
 
-    /// Regression test for the wake-reuse sequence-number collision.
-    /// Before the fix, `bringUpPipelines` unconditionally reset
-    /// `currentSequenceNumber` to 0 on every entry — including the
-    /// wake-reuse path, where the resumed session already has segments
-    /// at sequence numbers 0..N persisted. The next post-wake segment
-    /// would land at sequenceNumber=1 and collide with the schema's
-    /// `UNIQUE(sessionId, sequenceNumber)` constraint, silently
-    /// dropping the segment until the counter naturally exceeded the
-    /// pre-sleep max.
-    ///
-    /// The fix rehydrates `currentSequenceNumber` from
-    /// `repository.maxSegmentSequence(for:)` at every bring-up, so the
-    /// post-wake counter resumes where the pre-sleep counter left off.
+    /// A resumed session keeps its persisted sequence numbers. The next
+    /// append must continue after the last pre-sleep commit.
     @Test("Wake-reuse: post-wake segments resume from max(sequenceNumber), no UNIQUE collision")
     func wakeReuseResumesSequenceFromRepository() async throws {
         let rf = MockSpeechRecognizerFactory()
