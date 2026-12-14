@@ -90,14 +90,6 @@ func (m *Model) applyRecordingConfig(r daemon.Response) {
 	}
 }
 
-func (m *Model) selectSession(id string) {
-	if id == "" || id == m.sessionID {
-		return
-	}
-	m.sessionID = id
-	m.resetSpeakerOrder()
-}
-
 func (m Model) engineChanged(msg EngineResponseMsg) (tea.Model, tea.Cmd) {
 	m.modePending = false
 	if msg.Err != nil {

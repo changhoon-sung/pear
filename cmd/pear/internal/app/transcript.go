@@ -38,11 +38,14 @@ type TranscriptEntry struct {
 // Live history spans manual session boundaries. Speaker numbering resets
 // per session and late duplicate notifications carry the session ID.
 type liveTranscript struct {
-	entries          []TranscriptEntry
-	partials         map[string]string
-	speakerOrder     []string
+	entries   []TranscriptEntry
+	partials  map[string]string
+	sessionID string
+	speakerRoster
+	otherSpeakers    map[string]*speakerRoster
+	pendingSpeakers  map[segmentKey]string
 	healMarkers      map[int]string
-	pendingDedup     map[dedupKey]int
+	pendingDedup     map[segmentKey]int
 	hideDuplicates   bool
 	transcriptScroll int
 	transcriptLive   bool
@@ -76,16 +79,25 @@ func (m *liveTranscript) insertSegment(ev daemon.Event) {
 		SpeakerID: ev.SpeakerID,
 		SessionID: ev.SessionID,
 	}
+	if entry.SessionID == "" {
+		entry.SessionID = m.sessionID
+	}
 	if ev.SequenceNumber != nil {
 		entry.SeqNum = *ev.SequenceNumber
-		key := dedupKey{entry.SessionID, entry.SeqNum}
+		key := segmentKey{entry.SessionID, entry.SeqNum}
+		if speaker, ok := m.pendingSpeakers[key]; ok {
+			entry.SpeakerID = speaker
+			delete(m.pendingSpeakers, key)
+		}
 		if dupOf, ok := m.pendingDedup[key]; ok {
 			entry.Duplicate = true
 			entry.DuplicateOfSeq = dupOf
 			delete(m.pendingDedup, key)
 		}
 	}
-	m.noteSpeaker(entry.SpeakerID)
+	if entry.SpeakerID != "" {
+		m.roster(entry.SessionID).noteSpeaker(entry.SpeakerID)
+	}
 	// Insert in chronological order — segments may arrive out of speech order
 	// when dual sources are active
 	i := sort.Search(len(m.entries), func(j int) bool {
@@ -97,10 +109,12 @@ func (m *liveTranscript) insertSegment(ev daemon.Event) {
 	delete(m.partials, ev.Source)
 }
 
+type speakerRoster struct{ speakerOrder []string }
+
 // noteSpeaker folds a non-empty speaker UUID into the per-session
 // first-seen order. Idempotent — repeat UUIDs are no-ops. Empty IDs
 // are ignored.
-func (m *liveTranscript) noteSpeaker(speakerID string) {
+func (m *speakerRoster) noteSpeaker(speakerID string) {
 	if speakerID == "" {
 		return
 	}
@@ -120,7 +134,7 @@ func (m *liveTranscript) noteSpeaker(speakerID string) {
 // Lookup is linear over speakerOrder; in practice the list is tiny
 // (handful of speakers per session) so a map index would be wasted
 // allocation.
-func (m *liveTranscript) speakerLabel(speakerID string) string {
+func (m *speakerRoster) speakerLabel(speakerID string) string {
 	if speakerID == "" {
 		return ""
 	}
@@ -132,11 +146,78 @@ func (m *liveTranscript) speakerLabel(speakerID string) string {
 	return ""
 }
 
-// resetSpeakerOrder clears the per-session speaker tracking. Called
-// whenever the model switches to a new sessionID — labels are
-// session-scoped (see liveTranscript).
-func (m *liveTranscript) resetSpeakerOrder() {
-	m.speakerOrder = nil
+// An event for a newly opened session can arrive before the status reply.
+// Keep its roster, and keep previous session labels stable in scrollback.
+func (m *liveTranscript) selectSession(id string) {
+	if id == "" || id == m.sessionID {
+		return
+	}
+	if m.sessionID != "" && len(m.speakerOrder) > 0 {
+		old := m.speakerRoster
+		if m.otherSpeakers == nil {
+			m.otherSpeakers = make(map[string]*speakerRoster)
+		}
+		m.otherSpeakers[m.sessionID] = &old
+	}
+	m.sessionID = id
+	m.speakerRoster = speakerRoster{}
+	if existing := m.otherSpeakers[id]; existing != nil {
+		m.speakerRoster = *existing
+		delete(m.otherSpeakers, id)
+	}
+}
+
+func (m *liveTranscript) roster(id string) *speakerRoster {
+	if id == "" || id == m.sessionID {
+		return &m.speakerRoster
+	}
+	if m.otherSpeakers == nil {
+		m.otherSpeakers = make(map[string]*speakerRoster)
+	}
+	if m.otherSpeakers[id] == nil {
+		m.otherSpeakers[id] = &speakerRoster{}
+	}
+	return m.otherSpeakers[id]
+}
+
+// Rendering is read-only, including when a historical row has no roster yet.
+func (m liveTranscript) entrySpeakerLabel(entry TranscriptEntry) string {
+	if entry.SessionID == "" || entry.SessionID == m.sessionID {
+		return m.speakerLabel(entry.SpeakerID)
+	}
+	if roster := m.otherSpeakers[entry.SessionID]; roster != nil {
+		return roster.speakerLabel(entry.SpeakerID)
+	}
+	return ""
+}
+
+func (m *liveTranscript) labelSpeaker(ev daemon.Event) {
+	if ev.SequenceNumber == nil || ev.SpeakerID == "" {
+		return
+	}
+	id := ev.SessionID
+	if id == "" {
+		id = m.sessionID
+	}
+	seq := *ev.SequenceNumber
+	for i := len(m.entries) - 1; i >= 0; i-- {
+		entry := &m.entries[i]
+		if entry.IsBoundary || entry.SessionID != id || entry.SeqNum != seq {
+			continue
+		}
+		entry.SpeakerID = ev.SpeakerID
+		m.roster(id).noteSpeaker(ev.SpeakerID)
+		return
+	}
+	// Concurrent broadcasts may deliver a label before its segment.
+	// Never carry an unscoped label across a session boundary.
+	if id == "" {
+		return
+	}
+	if m.pendingSpeakers == nil || len(m.pendingSpeakers) >= maxPendingAnnotations {
+		m.pendingSpeakers = make(map[segmentKey]string)
+	}
+	m.pendingSpeakers[segmentKey{id, seq}] = ev.SpeakerID
 }
 
 // markEntryDuplicate flags the entry matching (sessionID, seqNum) as a
@@ -156,24 +237,24 @@ func (m *liveTranscript) markEntryDuplicate(sessionID string, seqNum, dupOfSeq i
 	return false
 }
 
-// dedupKey identifies a transcript entry across sessions.
-type dedupKey struct {
+// segmentKey identifies a transcript entry across sessions.
+type segmentKey struct {
 	sessionID string
 	seqNum    int
 }
 
-// maxPendingDedup bounds pendingDedup. Events for segments that never
+// Bound the speaker and dedup queues. Events for segments that never
 // arrive (for example from a session this TUI never saw) would otherwise
 // accumulate forever.
-const maxPendingDedup = 256
+const maxPendingAnnotations = 256
 
 // rememberPendingDedup stores a dedup event whose segment has not arrived
 // yet, so the segment handler can apply it on arrival.
 func (m *liveTranscript) rememberPendingDedup(sessionID string, seqNum, dupOfSeq int) {
-	if m.pendingDedup == nil || len(m.pendingDedup) >= maxPendingDedup {
-		m.pendingDedup = make(map[dedupKey]int)
+	if m.pendingDedup == nil || len(m.pendingDedup) >= maxPendingAnnotations {
+		m.pendingDedup = make(map[segmentKey]int)
 	}
-	m.pendingDedup[dedupKey{sessionID, seqNum}] = dupOfSeq
+	m.pendingDedup[segmentKey{sessionID, seqNum}] = dupOfSeq
 }
 
 // Each visible entry occupies at least one line. Keep all scrollback while

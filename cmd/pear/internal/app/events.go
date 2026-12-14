@@ -151,31 +151,6 @@ func (m *Model) recordingStatusChanged(ev daemon.Event) {
 	m.partials = make(map[string]string)
 }
 
-func (m *Model) labelSpeaker(ev daemon.Event) {
-	// #61: the diarization merge assigned (or revised) a speaker for a
-	// segment we already have in the live view. Find it by sequenceNumber
-	// + (when present) sessionId, update its SpeakerID, and fold the UUID
-	// into the per-session order so the renderer can resolve "Speaker N".
-	if ev.SequenceNumber == nil || ev.SpeakerID == "" {
-		return
-	}
-	seq := *ev.SequenceNumber
-	for i := range m.entries {
-		if m.entries[i].IsBoundary {
-			continue
-		}
-		if m.entries[i].SeqNum != seq {
-			continue
-		}
-		if ev.SessionID != "" && m.sessionID != "" && ev.SessionID != m.sessionID {
-			continue
-		}
-		m.entries[i].SpeakerID = ev.SpeakerID
-		break
-	}
-	m.noteSpeaker(ev.SpeakerID)
-}
-
 func (m *Model) handleDaemonError(ev daemon.Event) tea.Cmd {
 	// U5 recovering / healed / recoveryExhausted are currently
 	// multiplexed onto the error wire channel. Sniff the message

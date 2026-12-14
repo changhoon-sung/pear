@@ -125,7 +125,7 @@ func (m Model) renderTranscriptPanel(width, height int) string {
 			// unassigned segment renders without a prefix so users of
 			// pre-diarization sessions see no behaviour change.
 			segText := e.Text
-			if label := m.speakerLabel(e.SpeakerID); label != "" {
+			if label := m.entrySpeakerLabel(e); label != "" {
 				segText = label + ": " + segText
 			}
 			if e.Duplicate {

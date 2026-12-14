@@ -38,7 +38,6 @@ type Model struct {
 	// recovery, pause and error states from dedicated events.
 	recording    bool
 	engineStatus EngineStatus
-	sessionID    string
 	deviceName   string
 	systemAudio  bool
 	devices      []string

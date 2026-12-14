@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strings"
 	"testing"
 
 	"pear/internal/daemon"
@@ -386,7 +387,7 @@ func TestDedupEventBeforeSegmentIsAppliedOnArrival(t *testing.T) {
 func TestPendingDedupIsBounded(t *testing.T) {
 	m := New()
 	dupOf := 1
-	for i := 0; i < maxPendingDedup*3; i++ {
+	for i := 0; i < maxPendingAnnotations*3; i++ {
 		seq := i
 		m.handleEvent(daemon.Event{
 			Event:               "dedup",
@@ -395,7 +396,46 @@ func TestPendingDedupIsBounded(t *testing.T) {
 			DuplicateOfSequence: &dupOf,
 		})
 	}
-	if len(m.pendingDedup) > maxPendingDedup {
-		t.Fatalf("pendingDedup grew to %d, cap is %d", len(m.pendingDedup), maxPendingDedup)
+	if len(m.pendingDedup) > maxPendingAnnotations {
+		t.Fatalf("pendingDedup grew to %d, cap is %d", len(m.pendingDedup), maxPendingAnnotations)
+	}
+}
+
+func TestSpeakerLabelsStayWithTheirSession(t *testing.T) {
+	m := New()
+	one, two, three := 1, 2, 3
+	m.selectSession("old")
+	m.handleEvent(daemon.Event{Event: "segment", SessionID: "old", SequenceNumber: &one, Text: "old line"})
+	m.handleEvent(daemon.Event{Event: "segment", SessionID: "old", SequenceNumber: &two, SpeakerID: "alice", Text: "early"})
+	m.selectSession("new")
+	m.handleEvent(daemon.Event{Event: "segment", SessionID: "new", SequenceNumber: &one, Text: "new line"})
+	m.handleEvent(daemon.Event{Event: "speaker_label", SessionID: "new", SequenceNumber: &one, SpeakerID: "bob"})
+	if m.entries[0].SpeakerID != "" || m.entries[2].SpeakerID != "bob" {
+		t.Fatalf("new session's label went to the wrong segment: %+v", m.entries)
+	}
+	m.handleEvent(daemon.Event{Event: "speaker_label", SessionID: "old", SequenceNumber: &one, SpeakerID: "carol"})
+	m.handleEvent(daemon.Event{Event: "segment", SessionID: "old", SequenceNumber: &three, SpeakerID: "dave", Text: "late"})
+	if m.entries[0].SpeakerID != "carol" || len(m.speakerOrder) != 1 || m.speakerLabel("bob") != "Speaker 1" {
+		t.Fatalf("late event changed active speaker numbering: %+v", m.speakerOrder)
+	}
+	m.connected = true
+	view := m.renderTranscriptPanel(100, 15)
+	for _, line := range []string{"Speaker 2: old line", "Speaker 1: early", "Speaker 1: new line", "Speaker 3: late"} {
+		if !strings.Contains(view, line) {
+			t.Errorf("missing %q in %q", line, view)
+		}
+	}
+}
+
+func TestSpeakerLabelBeforeSegmentAndSessionSelection(t *testing.T) {
+	m := New()
+	m.selectSession("first")
+	seq := 1
+	m.handleEvent(daemon.Event{Event: "speaker_label", SessionID: "second", SequenceNumber: &seq, SpeakerID: "alice"})
+	m.handleEvent(daemon.Event{Event: "segment", SessionID: "first", SequenceNumber: &seq, Text: "first"})
+	m.handleEvent(daemon.Event{Event: "segment", SessionID: "second", SequenceNumber: &seq, Text: "second"})
+	m.selectSession("second")
+	if m.entries[0].SpeakerID != "" || m.entries[1].SpeakerID != "alice" || m.speakerLabel("alice") != "Speaker 1" {
+		t.Fatalf("out-of-order speaker assignment lost: %+v", m.entries)
 	}
 }
