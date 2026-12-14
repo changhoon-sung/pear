@@ -58,14 +58,21 @@ func (m Model) engineChoices(short bool) [engineColumns]engineColumn {
 	return cols
 }
 
+// Rendering and keyboard navigation must agree on where a row wraps.
+func engineColumnsPerRow(width int) int {
+	if width < 60 {
+		return 2
+	}
+	return engineColumns
+}
+
 func (m Model) engineRows(width int) []string {
 	p := m.configPicker
 	var lines []string
 	// Keep all four columns together when their longest labels fit.
-	perRow := engineColumns
+	perRow := engineColumnsPerRow(width)
 	widths := [engineColumns]int{18, 15, 12, 15}
-	if width < 60 {
-		perRow = 2
+	if perRow < engineColumns {
 		for i := range widths {
 			widths[i] = width / 2
 		}

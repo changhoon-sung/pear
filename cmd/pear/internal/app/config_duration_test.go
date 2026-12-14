@@ -98,7 +98,7 @@ func TestConfigLengthLayout(t *testing.T) {
 
 func TestConfigCombinedChangeRequiresCloudConsent(t *testing.T) {
 	m := openConfig(t, pickerModel(), `{"ok":true,"sessionId":"one","status":"recording","recording":true,"systemAudio":true,"lowLatencyTranscription":true,"emptySessionMinDurationSeconds":0}`)
-	for _, key := range []tea.KeyMsg{{Type: tea.KeyDown}, {Type: tea.KeyLeft}, {Type: tea.KeyDown}, {Type: tea.KeyEnter}, engineKey("y")} {
+	for _, key := range []tea.KeyMsg{{Type: tea.KeyDown}, engineKey("m"), {Type: tea.KeyRight}, {Type: tea.KeyEnter}, engineKey("y")} {
 		var cmd tea.Cmd
 		m, cmd = pickerKey(m, key)
 		if cmd != nil {
@@ -134,12 +134,12 @@ func TestConfigPresetStepsAndCancellation(t *testing.T) {
 		t.Fatal("Tab must reach the minimum length")
 	}
 	for _, seconds := range []float64{10, 30, 60} {
-		m, _ = pickerKey(m, tea.KeyMsg{Type: tea.KeyDown})
+		m, _ = pickerKey(m, tea.KeyMsg{Type: tea.KeyRight})
 		if m.configPicker.minimum != seconds {
 			t.Fatal("preset missing")
 		}
 	}
-	m, _ = pickerKey(m, tea.KeyMsg{Type: tea.KeyUp})
+	m, _ = pickerKey(m, tea.KeyMsg{Type: tea.KeyLeft})
 	m, _ = pickerKey(m, tea.KeyMsg{Type: tea.KeyEnter})
 	m, cmd := pickerKey(m, engineKey("n"))
 	if cmd != nil || m.configPicker.open || *m.minimumDuration != 0 {
@@ -162,5 +162,73 @@ func TestConfigFailedSaveRetainsPreviousLength(t *testing.T) {
 	m, _ = applyUpdate(m, EngineResponseMsg{Response: daemon.Response{Error: "save failed"}})
 	if m.modePending || *m.minimumDuration != 30 || m.errorMessage != "save failed" {
 		t.Fatal("failed save changed the minimum")
+	}
+}
+
+func TestConfigArrowsFollowVisibleRows(t *testing.T) {
+	m := openConfig(t, pickerModel(), `{"ok":true,"recording":true,"lowLatencyTranscription":true,"emptySessionMinDurationSeconds":17}`)
+	m.width, m.height = 40, 12
+	press := func(key tea.KeyType, field int, seconds float64) {
+		t.Helper()
+		next, cmd := pickerKey(m, tea.KeyMsg{Type: key})
+		m = next
+		if cmd != nil || m.configPicker.column != field || m.configPicker.minimum != seconds {
+			t.Fatalf("after %v, expected field %d, %.1fs\n%s", key, field, seconds, ansi.Strip(m.View()))
+		}
+	}
+	press(tea.KeyLeft, backendColumn, 17)
+	press(tea.KeyRight, modeColumn, 17)
+	press(tea.KeyRight, modeColumn, 17)
+	press(tea.KeyDown, modeColumn, 17)
+	press(tea.KeyDown, inputColumn, 17)
+	press(tea.KeyUp, modeColumn, 17)
+	press(tea.KeyTab, languageColumn, 17)
+	press(tea.KeyRight, inputColumn, 17)
+	press(tea.KeyDown, inputColumn, 17)
+	press(tea.KeyDown, lengthField, 17)
+	press(tea.KeyRight, lengthField, 30)
+	press(tea.KeyLeft, lengthField, 17)
+	press(tea.KeyLeft, lengthField, 10)
+	press(tea.KeyUp, inputColumn, 10)
+	press(tea.KeyTab, lengthField, 10)
+	press(tea.KeyTab, backendColumn, 10)
+	press(tea.KeyShiftTab, lengthField, 10)
+}
+
+func TestConfigCustomLengthStaysInVisualOrder(t *testing.T) {
+	m := openConfig(t, pickerModel(), `{"ok":true,"recording":true,"lowLatencyTranscription":true,"emptySessionMinDurationSeconds":0}`)
+	m, _ = pickerKey(m, engineKey("17"))
+	for _, w := range []int{80, 40, 24} {
+		m.width, m.height = w, 8
+		v := ansi.Strip(m.View())
+		if !strings.Contains(v, "▸ 17s") || strings.Index(v, "10s") < strings.Index(v, "Input") || strings.Index(v, "30s") < strings.Index(v, "17s") || strings.Index(v, "10s") > strings.Index(v, "17s") {
+			t.Fatalf("%d\n%s", w, v)
+		}
+	}
+	m, _ = pickerKey(m, tea.KeyMsg{Type: tea.KeyRight})
+	m, _ = pickerKey(m, tea.KeyMsg{Type: tea.KeyLeft})
+	if m.configPicker.minimum != 17 {
+		t.Fatal("custom length was lost")
+	}
+}
+
+func TestConfigPausedUsesHorizontalLengthOnly(t *testing.T) {
+	m := openConfig(t, pickerModel(), `{"ok":true,"status":"paused","paused":true,"emptySessionMinDurationSeconds":10}`)
+	for _, k := range []tea.KeyType{tea.KeyRight, tea.KeyUp, tea.KeyTab} {
+		next, cmd := pickerKey(m, tea.KeyMsg{Type: k})
+		if cmd != nil || next.configPicker.column != lengthField || next.configPicker.minimum != 30 {
+			t.Fatal("paused navigation left length field or changed capture")
+		}
+		m = next
+	}
+}
+
+func TestConfigTypingPresetDoesNotKeepPartialDigits(t *testing.T) {
+	m := openConfig(t, pickerModel(), `{"ok":true,"recording":true,"lowLatencyTranscription":true,"emptySessionMinDurationSeconds":0}`)
+	m, _ = pickerKey(m, engineKey("1"))
+	m, _ = pickerKey(m, engineKey("0"))
+	m, _ = pickerKey(m, tea.KeyMsg{Type: tea.KeyLeft})
+	if m.configPicker.minimum != 0 {
+		t.Fatal("1s was only an intermediate keystroke")
 	}
 }

@@ -37,41 +37,38 @@ func configOption(label string, selected, focused bool) string {
 	}
 }
 
-func (m Model) lengthRow(compact bool) string {
+func (m Model) lengthRow() string {
 	p := m.configPicker
-	label := "Min length"
-	if compact {
-		label = "Min"
-	}
 	focused := p.column == lengthField
-	row := ui.FooterKeyStyle.Render("m") + " " + configField(label, focused) + "  "
-	current := durationLabel(p.minimum)
-	if p.digits != "" {
-		current = p.digits + "s"
-	}
-	selected := configOption(current, true, focused)
-	if compact || m.width < 54 {
-		return row + selected
-	}
-
-	var options []string
-	preset := false
-	for _, v := range durationPresets {
-		if p.minimum == v {
-			options = append(options, selected)
-			preset = true
-		} else {
-			options = append(options, configOption(durationLabel(v), false, false))
+	key := ui.FooterKeyStyle.Render("m")
+	name := key + " " + configField("Min length", focused)
+	values := p.lengths()
+	options := make([]string, len(values))
+	compact := make([]string, len(values))
+	var selected string
+	for i, v := range values {
+		label := durationLabel(v)
+		if v == p.minimum && p.digits != "" {
+			label = p.digits + "s"
+		}
+		options[i] = configOption(label, v == p.minimum, focused)
+		compact[i] = ui.ConfigOptionStyle.Render(label)
+		if v == p.minimum {
+			selected = options[i]
+			compact[i] = selected
 		}
 	}
-	if !preset {
-		options = append(options, selected)
+	for _, line := range []string{
+		name + "  " + strings.Join(options, "  "),
+		name + " " + strings.Join(compact, " "),
+		key + " " + strings.Join(compact, " "),
+		key + " " + selected,
+	} {
+		if lipgloss.Width(line) <= m.width {
+			return line
+		}
 	}
-	full := row + strings.Join(options, "  ")
-	if lipgloss.Width(full) > m.width {
-		return row + selected
-	}
-	return full
+	return selected
 }
 
 func (m Model) configNote() string {
@@ -79,7 +76,7 @@ func (m Model) configNote() string {
 	if m.engineStatus == StatusPaused {
 		if m.minimumDuration != nil {
 			if m.width >= 45 {
-				return "Paused · Type seconds or ↑↓ · 0 = Off"
+				return "Paused · Type seconds or ←→ · 0 = Off"
 			}
 			return "Paused · Min length only"
 		}
@@ -92,7 +89,7 @@ func (m Model) configNote() string {
 		if m.width < 50 {
 			return "Type seconds · 0 off"
 		}
-		return "Type seconds or use ↑↓ for presets · 0 = Off"
+		return "Type seconds or use ←→ for presets · 0 = Off"
 	}
 	if p.draft.cloud {
 		if m.width < 50 {
@@ -157,34 +154,48 @@ func (m Model) renderConfig() string {
 	rows := m.engineRows(width)
 	heading := ui.TitleStyle.Render("Config")
 	showMinimum := m.minimumDuration != nil
-	inline := showMinimum && height < len(rows)+3
-	if inline {
-		heading += "  " + m.lengthRow(true)
-	} else if width >= 36 {
+	if width >= 36 {
 		heading += "  " + ui.DimStyle.Render("· Engine")
 	}
-	lines := []string{heading}
+	var lines []string
+	// Even on short screens, the last field must stay below the engine grid.
+	if !showMinimum || height >= len(rows)+3 {
+		lines = append(lines, heading)
+	}
 	if height >= 15 {
 		lines = append(lines, m.renderStatusBar(), "")
 	}
 	lines = append(lines, rows...)
-	if showMinimum && !inline {
+	if showMinimum {
 		if height >= 14 {
 			lines = append(lines, "")
 		}
-		lines = append(lines, m.lengthRow(false))
+		lines = append(lines, m.lengthRow())
 	}
 	if height >= 14 {
 		lines = append(lines, "")
 	}
 	navigate := renderShortcuts("   ", shortcut{"←→", "Field"}, shortcut{"↑↓", "Choose"})
+	if m.configPicker.column == lengthField {
+		navigate = renderShortcuts("   ", shortcut{"←→", "Choose"}, shortcut{"Tab", "Field"})
+		if m.engineStatus == StatusPaused {
+			navigate = renderShortcuts("   ", shortcut{"←→", "Choose"})
+		}
+	}
 	apply := renderShortcuts("   ", shortcut{"Enter", "Apply"}, shortcut{"Esc", "Cancel"})
 	keys := []string{navigate + "   " + apply}
 	if lipgloss.Width(keys[0]) > width {
 		if width >= 24 && height >= len(lines)+3 {
 			keys = []string{navigate, apply}
 		} else {
-			keys = []string{ui.FooterKeyStyle.Render("←→ ↑↓   Enter   Esc")}
+			hint := "←→ ↑↓   Enter   Esc"
+			if m.configPicker.column == lengthField {
+				hint = "←→ Tab  Enter   Esc"
+			}
+			if m.engineStatus == StatusPaused {
+				hint = "←→   Enter   Esc"
+			}
+			keys = []string{ui.FooterKeyStyle.Render(hint)}
 		}
 	}
 	if len(lines)+len(keys) < height {

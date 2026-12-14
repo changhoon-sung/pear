@@ -66,9 +66,9 @@ Use `list_sessions` to find a conversation, `get_session` to inspect it, and `se
 
 ### Config
 
-Press `c` on the live screen. Use Tab or ←/→ to move between fields and ↑/↓ to choose a value. Enter applies the changes and Esc cancels. Changing the engine, language, or input keeps your current session intact. The `a` shortcut still toggles system audio directly.
+Press `c` on the live screen. Use Tab or Shift+Tab to move through fields in display order. In the engine grid, ←/→ moves between columns and ↑/↓ moves through the options and adjacent rows. Enter applies the changes and Esc cancels. Changing the engine, language, or input keeps your current session intact. The `a` shortcut still toggles system audio directly.
 
-Press `m` in Config to select **Min length**. Choose Off, 10s, 30s, or 60s, or type a duration in seconds. Use `0` to turn it off. Raising the minimum requires confirmation with `y`. You can change the minimum while paused without resuming capture.
+Press `m` in Config to select **Min length**. Use ←/→ to choose Off, 10s, 30s, or 60s. You can also type a duration in seconds. It appears in numeric order until you close Config. Use `0` to turn it off. Raising the minimum requires confirmation with `y`. You can change the minimum while paused without resuming capture.
 
 **Fast preview** shows early captions while a second Apple Speech recognizer prepares the final text. **Accurate** runs only the full-context recognizer. Both modes save the same kind of finalized result.
 

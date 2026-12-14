@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -18,6 +19,8 @@ type configPicker struct {
 	column             int
 	draft              engineSettings
 	minimum            float64
+	custom             float64
+	lastColumn         int
 	digits             string
 	confirming         bool
 	pending            daemon.Command
@@ -26,7 +29,7 @@ type configPicker struct {
 func (m *Model) openConfig(audioOnly bool) {
 	p := configPicker{open: true, fromAudioKey: audioOnly, draft: m.currentEngine()}
 	if m.minimumDuration != nil {
-		p.minimum = *m.minimumDuration
+		p.setLength(*m.minimumDuration)
 		if m.engineStatus == StatusPaused {
 			p.column = lengthField
 		}
@@ -34,34 +37,127 @@ func (m *Model) openConfig(audioOnly bool) {
 	m.configPicker = p
 }
 
-func (p *configPicker) stepLength(down bool) {
+func (p *configPicker) setLength(seconds float64) {
+	p.minimum = seconds
+	p.custom = 0
+	if !slices.Contains(durationPresets[:], seconds) {
+		p.custom = seconds
+	}
+}
+
+// A typed value remains a stop on the scale until Config closes.
+func (p configPicker) lengths() []float64 {
+	if p.custom == 0 {
+		return durationPresets[:]
+	}
+	values := append(slices.Clone(durationPresets[:]), p.custom)
+	slices.Sort(values)
+	return values
+}
+
+func (p *configPicker) stepLength(step int) {
 	p.digits = ""
-	if down {
-		for _, value := range durationPresets {
-			if value > p.minimum {
-				p.minimum = value
-				return
-			}
-		}
-	} else {
-		for i := len(durationPresets) - 1; i >= 0; i-- {
-			if durationPresets[i] < p.minimum {
-				p.minimum = durationPresets[i]
+	values := p.lengths()
+	i := slices.Index(values, p.minimum)
+	p.minimum = values[max(0, min(len(values)-1, i+step))]
+}
+
+func (p *configPicker) focus(field int) {
+	if field == lengthField && p.column != lengthField {
+		p.lastColumn = p.column
+	}
+	p.column = field
+	p.digits = ""
+}
+
+func (m Model) selectable(field int) bool {
+	switch field {
+	case lengthField:
+		return m.minimumDuration != nil
+	case modeColumn:
+		return !m.configPicker.draft.cloud && m.lowLatencySupported
+	default:
+		return true
+	}
+}
+
+// Tab follows reading order. Arrows stay in the same row or column.
+func (m *Model) moveConfig(key string) {
+	p := &m.configPicker
+	step := 1
+	if key == "left" || key == "shift+tab" {
+		step = -1
+	}
+	if key == KeyTab || key == "shift+tab" {
+		i := p.column
+		for {
+			i = (i + step + engineColumns + 1) % (engineColumns + 1)
+			if m.selectable(i) {
+				p.focus(i)
 				return
 			}
 		}
 	}
+	width := engineColumnsPerRow(m.width)
+	for i := p.column + step; i >= 0 && i < engineColumns && i/width == p.column/width; i += step {
+		if m.selectable(i) {
+			p.focus(i)
+			return
+		}
+	}
+}
+
+func (m *Model) moveConfigVertical(down bool) {
+	p := &m.configPicker
+	width := engineColumnsPerRow(m.width)
+	if p.column == lengthField {
+		if !down {
+			field := engineColumns - width + p.lastColumn%width
+			if !m.selectable(field) {
+				field = backendColumn
+			}
+			p.focus(field)
+		}
+		return
+	}
+	col := m.engineChoices(false)[p.column]
+	step := 1
+	if !down {
+		step = -1
+	}
+	choice := col.selected + step
+	if choice < 0 || choice >= len(col.options) {
+		field := p.column + step*width
+		if field >= engineColumns && m.selectable(lengthField) {
+			p.focus(lengthField)
+		} else if field >= 0 && field < engineColumns && m.selectable(field) {
+			p.focus(field)
+		}
+		return
+	}
+	switch p.column {
+	case backendColumn:
+		p.draft.cloud = choice == 1
+	case modeColumn:
+		p.draft.fast = choice == 0
+	case languageColumn:
+		p.draft.language = choice
+	case inputColumn:
+		p.draft.system = choice == 1
+	}
 }
 
 func (p *configPicker) editLength(k string) {
-	p.column = lengthField
+	if p.column != lengthField {
+		p.focus(lengthField)
+	}
 	digits := p.digits
 	if k == "backspace" {
 		if digits != "" {
 			digits = digits[:len(digits)-1]
 		}
 		if digits == "" {
-			p.minimum = 0
+			p.setLength(0)
 			p.digits = ""
 			return
 		}
@@ -73,7 +169,7 @@ func (p *configPicker) editLength(k string) {
 	}
 	if seconds, err := strconv.ParseFloat(digits, 64); err == nil {
 		p.digits = digits
-		p.minimum = seconds
+		p.setLength(seconds)
 	}
 }
 
@@ -109,8 +205,7 @@ func (m Model) handleConfigKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	if m.minimumDuration != nil {
 		if k == "m" {
-			p.column = lengthField
-			p.digits = ""
+			p.focus(lengthField)
 			return m, nil
 		}
 		// Bubble Tea can group several digits into a single key message.
@@ -119,45 +214,22 @@ func (m Model) handleConfigKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 	}
-	if paused && p.column != lengthField {
+	if p.column == lengthField && (k == "left" || k == "right") {
+		if k == "left" {
+			p.stepLength(-1)
+		} else {
+			p.stepLength(1)
+		}
+		return m, nil
+	}
+	if paused && (k != KeyEnter || p.column != lengthField) {
 		return m, nil
 	}
 	switch k {
 	case "left", "shift+tab", "right", KeyTab:
-		if paused {
-			return m, nil
-		}
-		p.digits = ""
-		step := 1
-		if k == "left" || k == "shift+tab" {
-			step = -1
-		}
-		count := engineColumns
-		if m.minimumDuration != nil {
-			count++
-		}
-		p.column = (p.column + count + step) % count
-		if p.column == modeColumn && (p.draft.cloud || !m.lowLatencySupported) {
-			p.column += step
-		}
+		m.moveConfig(k)
 	case KeyUp, KeyK, KeyDown, KeyJ:
-		down := k == KeyDown || k == KeyJ
-		switch p.column {
-		case backendColumn:
-			p.draft.cloud = down
-		case modeColumn:
-			p.draft.fast = !down
-		case languageColumn:
-			if down {
-				p.draft.language = min(len(transcriptionLanguages)-1, p.draft.language+1)
-			} else {
-				p.draft.language = max(0, p.draft.language-1)
-			}
-		case inputColumn:
-			p.draft.system = down
-		case lengthField:
-			p.stepLength(down)
-		}
+		m.moveConfigVertical(k == KeyDown || k == KeyJ)
 	case KeyEnter:
 		return m.applyConfig()
 	}
