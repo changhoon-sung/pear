@@ -92,11 +92,7 @@ test-pear:
 	# concurrently means one package's recording state decides whether the
 	# other's tests pass (#87).
 	#
-	# PEAR_LIVE_TESTS is deliberately NOT set here. The mutating
-	# live-daemon tests stop and start the real daemon, and on a developer
-	# Mac that is the daemon recording the developer (#110). `make test` is
-	# the pre-push gate and has to be safe to run at any moment; use
-	# `make test-live` to include them.
+	# Only test-live opts into tests that interrupt an active recording.
 	cd $(PEAR_DIR) && go test -p 1 ./...
 
 # Opt in to the mutating live-daemon tests. These stop and start the real
