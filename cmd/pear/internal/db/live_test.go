@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// TestLiveDatabase opens the real pear database and reads sessions/topics.
+// TestLiveDatabase opens the real pear database and reads sessions.
 // Skipped if the database doesn't exist.
 func TestLiveDatabase(t *testing.T) {
 	dbPath := DefaultDBPath()
@@ -32,20 +32,6 @@ func TestLiveDatabase(t *testing.T) {
 
 	fmt.Printf("Latest session: id=%s locale=%s status=%s started=%s\n",
 		sess.ID, sess.Locale, sess.Status, sess.StartedAt.Format("2006-01-02 15:04:05"))
-
-	// Read topics for the session
-	topics, err := store.TopicsForSession(sess.ID)
-	if err != nil {
-		t.Fatalf("TopicsForSession: %v", err)
-	}
-	fmt.Printf("Topics for session: %d\n", len(topics))
-	for i, topic := range topics {
-		fmt.Printf("  %d. %s (segments %d-%d)\n", i+1, topic.Title,
-			topic.SegmentRangeStart, topic.SegmentRangeEnd)
-		if topic.Summary != "" {
-			fmt.Printf("     %s\n", topic.Summary)
-		}
-	}
 
 	// Check for active session
 	active, err := store.ActiveSession()

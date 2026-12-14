@@ -4,14 +4,14 @@ import (
 	"context"
 	"time"
 
-	"pear/internal/db"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
+	"pear/internal/db"
 )
 
 func registerSearch(s *server.MCPServer, store *db.Store) {
 	tool := mcp.NewTool("search",
-		mcp.WithDescription("Search across transcript segments, topics, and summaries by keyword. Returns matches grouped by type, each with its session ID."),
+		mcp.WithDescription("Search transcript segments by keyword. Each match includes its session ID."),
 		mcp.WithString("query",
 			mcp.Required(),
 			mcp.Description("Search text (matched with SQL LIKE)"),
@@ -20,7 +20,7 @@ func registerSearch(s *server.MCPServer, store *db.Store) {
 			mcp.Description("Scope search to a specific session"),
 		),
 		mcp.WithNumber("limit",
-			mcp.Description("Maximum results per type (default 20, max 100)"),
+			mcp.Description("Maximum results (default 20, max 100)"),
 		),
 	)
 
@@ -38,56 +38,26 @@ func registerSearch(s *server.MCPServer, store *db.Store) {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
 
-		topics, err := store.SearchTopics(query, limit)
-		if err != nil {
-			return mcp.NewToolResultError(err.Error()), nil
-		}
-
-		summaries, err := store.SearchSummaries(query, sessionID, limit)
-		if err != nil {
-			return mcp.NewToolResultError(err.Error()), nil
-		}
-
-		return jsonResult(formatSearchResults(segments, topics, summaries))
+		return jsonResult(formatSearchResults(segments))
 	})
 }
 
 type searchResponse struct {
-	Segments  []searchSegment  `json:"segments"`
-	Topics    []searchTopic    `json:"topics"`
-	Summaries []searchSummary  `json:"summaries"`
+	Segments []searchSegment `json:"segments"`
 }
 
 type searchSegment struct {
-	ID        string   `json:"id"`
-	SessionID string   `json:"session_id"`
-	Text      string   `json:"text"`
-	Source    string   `json:"source"`
-	StartedAt string   `json:"started_at"`
+	ID         string   `json:"id"`
+	SessionID  string   `json:"session_id"`
+	Text       string   `json:"text"`
+	Source     string   `json:"source"`
+	StartedAt  string   `json:"started_at"`
 	Confidence *float64 `json:"confidence,omitempty"`
 }
 
-type searchTopic struct {
-	ID        string `json:"id"`
-	SessionID string `json:"session_id"`
-	Title     string `json:"title"`
-	Summary   string `json:"summary"`
-	CreatedAt string `json:"created_at"`
-}
-
-type searchSummary struct {
-	ID          string `json:"id"`
-	SessionID   string `json:"session_id"`
-	Content     string `json:"content"`
-	SummaryType string `json:"summary_type"`
-	CreatedAt   string `json:"created_at"`
-}
-
-func formatSearchResults(segments []db.Segment, topics []db.Topic, summaries []db.Summary) searchResponse {
+func formatSearchResults(segments []db.Segment) searchResponse {
 	resp := searchResponse{
-		Segments:  make([]searchSegment, 0, len(segments)),
-		Topics:    make([]searchTopic, 0, len(topics)),
-		Summaries: make([]searchSummary, 0, len(summaries)),
+		Segments: make([]searchSegment, 0, len(segments)),
 	}
 
 	for _, seg := range segments {
@@ -98,26 +68,6 @@ func formatSearchResults(segments []db.Segment, topics []db.Topic, summaries []d
 			Source:     seg.Source,
 			StartedAt:  seg.StartedAt.Format(time.RFC3339),
 			Confidence: seg.Confidence,
-		})
-	}
-
-	for _, t := range topics {
-		resp.Topics = append(resp.Topics, searchTopic{
-			ID:        t.ID,
-			SessionID: t.SessionID,
-			Title:     t.Title,
-			Summary:   t.Summary,
-			CreatedAt: t.CreatedAt.Format(time.RFC3339),
-		})
-	}
-
-	for _, s := range summaries {
-		resp.Summaries = append(resp.Summaries, searchSummary{
-			ID:          s.ID,
-			SessionID:   s.SessionID,
-			Content:     s.Content,
-			SummaryType: s.SummaryType,
-			CreatedAt:   s.CreatedAt.Format(time.RFC3339),
 		})
 	}
 

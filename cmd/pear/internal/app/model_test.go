@@ -32,9 +32,6 @@ func TestNewModel(t *testing.T) {
 	if !m.transcriptLive {
 		t.Error("new model should be in live mode")
 	}
-	if m.focusedPanel != FocusTranscript {
-		t.Error("new model should focus transcript")
-	}
 }
 
 func TestDaemonConnectError(t *testing.T) {
@@ -563,53 +560,9 @@ func TestTranscriptOnlyNavigation(t *testing.T) {
 	m.transcriptLive = false
 	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyTab})
 	m = updated.(Model)
-	if m.focusedPanel != FocusTranscript {
-		t.Fatal("tab must not focus removed topics panel")
-	}
 	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'k'}})
 	if updated.(Model).transcriptScroll != 2 {
 		t.Fatal("k should scroll the transcript upward")
-	}
-}
-
-func TestTopicsLoadedMsg(t *testing.T) {
-	m := New()
-	m.width = 80
-	m.height = 24
-
-	msg := TopicsLoadedMsg{
-		Topics: []TopicLoaded{
-			{ID: "1", Title: "Planning", Summary: "Planning discussion"},
-			{ID: "2", Title: "Review", Summary: "Code review session"},
-		},
-	}
-
-	updated, _ := m.Update(msg)
-	model := updated.(Model)
-
-	if len(model.topics) != 2 {
-		t.Fatalf("topics = %d, want 2", len(model.topics))
-	}
-	if model.topics[0].Title != "Planning" {
-		t.Errorf("topics[0].Title = %q", model.topics[0].Title)
-	}
-	if model.topics[1].Summary != "Code review session" {
-		t.Errorf("topics[1].Summary = %q", model.topics[1].Summary)
-	}
-}
-
-func TestModelProcessingEvent(t *testing.T) {
-	m := New()
-	tr := true
-	ev := daemon.Event{
-		Event:           "model_processing",
-		ModelProcessing: &tr,
-	}
-
-	m.handleEvent(ev)
-
-	if !m.modelProcessing {
-		t.Error("should be model processing")
 	}
 }
 
@@ -1179,7 +1132,6 @@ func TestStatusBarOverflowDropsMetersBeforeState(t *testing.T) {
 	m.systemAudio = true
 	m.micLevel = 0.8
 	m.sysLevel = 0.4
-	m.modelProcessing = true
 	// Very narrow — just enough for "● REC".
 	m.width = 10
 
@@ -1187,7 +1139,7 @@ func TestStatusBarOverflowDropsMetersBeforeState(t *testing.T) {
 	if !strings.Contains(bar, "REC") {
 		t.Errorf("state token must be preserved under width pressure; bar=%q", bar)
 	}
-	// The mic/sys meter labels and the AI spinner should have been dropped.
+	// The mic/sys meter labels should have been dropped.
 	if strings.Contains(bar, "MIC ") || strings.Contains(bar, "SYS ") {
 		t.Errorf("level meters should have been dropped at width=10; bar=%q", bar)
 	}
@@ -1456,15 +1408,10 @@ func TestPauseStateResumeKeepsPermissionRevokedSurface(t *testing.T) {
 	}
 }
 
-// TestDemarcateResponseUpdatesSessionID exercises the fix for the
-// Codex P2 finding: a successful demarcate must update m.sessionID so
-// right-hand panels (topics / summary) load against the new session.
 func TestDemarcateResponseUpdatesSessionID(t *testing.T) {
 	m := New()
 	m.connected = true
 	m.sessionID = "old-session"
-	// Pre-populate a topic so we can assert the reset.
-	m.topics = []TopicDisplay{{ID: "t1", Title: "old topic"}}
 
 	resp := DemarcateResponseMsg{Response: daemon.Response{
 		OK:        true,
@@ -1476,9 +1423,6 @@ func TestDemarcateResponseUpdatesSessionID(t *testing.T) {
 
 	if got.sessionID != "new-session" {
 		t.Errorf("sessionID = %q, want new-session", got.sessionID)
-	}
-	if len(got.topics) != 0 {
-		t.Errorf("topics should be cleared on session switch; got %d", len(got.topics))
 	}
 }
 
@@ -2219,37 +2163,6 @@ func TestTranscriptRendersSpeakerPrefix(t *testing.T) {
 	}
 }
 
-// TestTopicSegmentsLoadedFoldsSpeakerOrder exercises the DB-loaded
-// path: when topic-segment expansion brings back segments with
-// speaker_ids, they get folded into speakerOrder so subsequent live
-// segments referencing the same UUID get the right label.
-func TestTopicSegmentsLoadedFoldsSpeakerOrder(t *testing.T) {
-	m := New()
-	m.topics = []TopicDisplay{{ID: "t1", Title: "Topic A"}}
-
-	msg := TopicSegmentsLoadedMsg{
-		TopicID: "t1",
-		Segments: []TopicSegment{
-			{Text: "first", Source: "microphone", SeqNum: 1, SpeakerID: "uuid-x"},
-			{Text: "second", Source: "microphone", SeqNum: 2, SpeakerID: "uuid-y"},
-			{Text: "third", Source: "microphone", SeqNum: 3, SpeakerID: "uuid-x"},
-			{Text: "unassigned", Source: "microphone", SeqNum: 4},
-		},
-	}
-	updated, _ := m.Update(msg)
-	got := updated.(Model)
-
-	if got.speakerLabel("uuid-x") != "Speaker 1" {
-		t.Errorf("uuid-x label = %q, want Speaker 1", got.speakerLabel("uuid-x"))
-	}
-	if got.speakerLabel("uuid-y") != "Speaker 2" {
-		t.Errorf("uuid-y label = %q, want Speaker 2", got.speakerLabel("uuid-y"))
-	}
-	if len(got.speakerOrder) != 2 {
-		t.Errorf("speakerOrder len = %d, want 2 (uuid-x deduped, empty skipped)", len(got.speakerOrder))
-	}
-}
-
 func TestDedupEventBeforeSegmentIsAppliedOnArrival(t *testing.T) {
 	// The daemon broadcasts concurrently, so a dedup event can overtake
 	// its segment. Later passes never re-send it, so the TUI must hold it.
@@ -2322,7 +2235,6 @@ func TestHidingDuplicatesWhileScrolledKeepsTranscriptVisible(t *testing.T) {
 	m.connected = true
 	m.width = 100
 	m.height = 24
-	m.focusedPanel = FocusTranscript
 
 	dupOf := 999
 	for i := 0; i < 100; i++ {

@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"pear/internal/db"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
 	_ "modernc.org/sqlite"
+	"pear/internal/db"
 )
 
 // testServer creates an MCP server backed by a seeded in-memory database.
@@ -132,6 +132,34 @@ func seedTestData(t *testing.T, d *sql.DB) {
 
 // --- Tests ---
 
+// Older databases can have generated content. Only the transcript and
+// session metadata should reach agents, even when legacy tables have rows.
+func TestLegacyDerivedContentStaysOutOfMCP(t *testing.T) {
+	s := testServer(t)
+	for _, tc := range []struct {
+		name string
+		args map[string]any
+	}{
+		{"get_overview", nil},
+		{"list_sessions", nil},
+		{"get_session", map[string]any{"session_id": "sess-1"}},
+		{"search", map[string]any{"query": "sprint"}},
+	} {
+		text := callTool(t, s, tc.name, tc.args)
+		for _, key := range []string{"topic_count", "summary_count", "latest_summary", "topics", "summaries", "Sprint Planning"} {
+			if strings.Contains(text, key) {
+				t.Errorf("%s returned %q", tc.name, key)
+			}
+		}
+		if tc.name == "search" {
+			var results searchResponse
+			if err := json.Unmarshal([]byte(text), &results); err != nil || results.Segments == nil || len(results.Segments) != 0 {
+				t.Errorf("expected no transcript matches, got %s", text)
+			}
+		}
+	}
+}
+
 func TestGetOverviewTool(t *testing.T) {
 	s := testServer(t)
 	text := callTool(t, s, "get_overview", nil)
@@ -202,12 +230,6 @@ func TestGetSessionTool(t *testing.T) {
 	if detail.Title != "Team Standup" {
 		t.Errorf("Title = %q, want Team Standup", detail.Title)
 	}
-	if len(detail.Topics) != 2 {
-		t.Errorf("Topics = %d, want 2", len(detail.Topics))
-	}
-	if detail.Summary == nil {
-		t.Error("expected summary")
-	}
 	if detail.SegmentCount != 10 {
 		t.Errorf("SegmentCount = %d, want 10", detail.SegmentCount)
 	}
@@ -256,24 +278,6 @@ func TestSearchTool(t *testing.T) {
 	}
 	if len(results.Segments) != 10 {
 		t.Errorf("got %d segment results, want 10", len(results.Segments))
-	}
-
-	// Search topics
-	text = callTool(t, s, "search", map[string]any{"query": "Sprint"})
-	if err := json.Unmarshal([]byte(text), &results); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if len(results.Topics) != 1 {
-		t.Errorf("got %d topic results, want 1", len(results.Topics))
-	}
-
-	// Search summaries
-	text = callTool(t, s, "search", map[string]any{"query": "sprint goals"})
-	if err := json.Unmarshal([]byte(text), &results); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if len(results.Summaries) != 1 {
-		t.Errorf("got %d summary results, want 1", len(results.Summaries))
 	}
 
 	// Scoped to session

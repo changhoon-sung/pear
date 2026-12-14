@@ -99,9 +99,6 @@ func TestListSessions(t *testing.T) {
 	if sessions[0].Counts.Segments != 3 {
 		t.Errorf("sess-2 segments = %d, want 3", sessions[0].Counts.Segments)
 	}
-	if sessions[0].Counts.Topics != 1 {
-		t.Errorf("sess-2 topics = %d, want 1", sessions[0].Counts.Topics)
-	}
 }
 
 func TestListSessionsTimeFilters(t *testing.T) {
@@ -266,70 +263,6 @@ func TestSearchSegments(t *testing.T) {
 	}
 }
 
-func TestSearchTopics(t *testing.T) {
-	rawDB := createTestDB(t)
-	defer rawDB.Close()
-	seedTestData(t, rawDB)
-
-	store := NewStore(rawDB)
-
-	// Search by title
-	results, err := store.SearchTopics("Sprint", 10)
-	if err != nil {
-		t.Fatalf("SearchTopics: %v", err)
-	}
-	if len(results) != 1 {
-		t.Fatalf("got %d results, want 1", len(results))
-	}
-	if results[0].Title != "Sprint Planning" {
-		t.Errorf("Title = %q, want Sprint Planning", results[0].Title)
-	}
-
-	// Search by summary
-	results, err = store.SearchTopics("auth module", 10)
-	if err != nil {
-		t.Fatalf("SearchTopics summary: %v", err)
-	}
-	if len(results) != 1 {
-		t.Errorf("got %d results, want 1", len(results))
-	}
-}
-
-func TestSearchSummaries(t *testing.T) {
-	rawDB := createTestDB(t)
-	defer rawDB.Close()
-	seedTestData(t, rawDB)
-
-	store := NewStore(rawDB)
-
-	results, err := store.SearchSummaries("sprint goals", "", 10)
-	if err != nil {
-		t.Fatalf("SearchSummaries: %v", err)
-	}
-	if len(results) != 1 {
-		t.Errorf("got %d results, want 1", len(results))
-	}
-}
-
-func TestSummariesForSession(t *testing.T) {
-	rawDB := createTestDB(t)
-	defer rawDB.Close()
-	seedTestData(t, rawDB)
-
-	store := NewStore(rawDB)
-
-	summaries, err := store.SummariesForSession("sess-1")
-	if err != nil {
-		t.Fatalf("SummariesForSession: %v", err)
-	}
-	if len(summaries) != 1 {
-		t.Fatalf("got %d summaries, want 1", len(summaries))
-	}
-	if summaries[0].Content != "Team discussed sprint goals and reviewed auth module." {
-		t.Errorf("unexpected content: %q", summaries[0].Content)
-	}
-}
-
 func TestSessionCounts(t *testing.T) {
 	rawDB := createTestDB(t)
 	defer rawDB.Close()
@@ -343,31 +276,6 @@ func TestSessionCounts(t *testing.T) {
 	}
 	if counts.Segments != 10 {
 		t.Errorf("Segments = %d, want 10", counts.Segments)
-	}
-	if counts.Topics != 2 {
-		t.Errorf("Topics = %d, want 2", counts.Topics)
-	}
-	if counts.Summaries != 1 {
-		t.Errorf("Summaries = %d, want 1", counts.Summaries)
-	}
-}
-
-func TestTopicsForSession(t *testing.T) {
-	rawDB := createTestDB(t)
-	defer rawDB.Close()
-	seedTestData(t, rawDB)
-
-	store := NewStore(rawDB)
-
-	topics, err := store.TopicsForSession("sess-1")
-	if err != nil {
-		t.Fatalf("TopicsForSession: %v", err)
-	}
-	if len(topics) != 2 {
-		t.Fatalf("got %d topics, want 2", len(topics))
-	}
-	if topics[0].Title != "Sprint Planning" {
-		t.Errorf("first topic = %q, want Sprint Planning", topics[0].Title)
 	}
 }
 
@@ -510,30 +418,6 @@ func TestSegmentsForSessionPaginatesInAudioOrder(t *testing.T) {
 		t.Errorf("page seqs = [%d %d], want [4 3]",
 			page[0].SequenceNumber, page[1].SequenceNumber)
 	}
-}
-
-func TestSegmentsForRangeOrdersByAudioTime(t *testing.T) {
-	rawDB := createTestDB(t)
-	defer rawDB.Close()
-	seedLaggingSession(t, rawDB)
-
-	store := NewStore(rawDB)
-
-	// The sequence-range filter is the API contract and stays; only the
-	// ordering of what comes back changes.
-	segments, err := store.SegmentsForRange("sess-lag", 2, 4)
-	if err != nil {
-		t.Fatalf("SegmentsForRange: %v", err)
-	}
-	if len(segments) != 3 {
-		t.Fatalf("got %d segments, want 3", len(segments))
-	}
-	for _, s := range segments {
-		if s.SequenceNumber < 2 || s.SequenceNumber > 4 {
-			t.Errorf("seq %d outside requested range 2-4", s.SequenceNumber)
-		}
-	}
-	assertChronological(t, segments)
 }
 
 func TestSegmentsForTimeRangeOrdersByAudioTime(t *testing.T) {

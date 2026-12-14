@@ -42,7 +42,7 @@ func TestTranscriptionViewDoesNotOfferSummaryOrTopics(t *testing.T) {
 		}
 	}
 	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
-	if updated.(Model).showSummary || cmd != nil {
+	if updated.View() != view || cmd != nil {
 		t.Fatal("s must not start summary work")
 	}
 }

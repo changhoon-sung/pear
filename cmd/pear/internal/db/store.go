@@ -270,83 +270,6 @@ func (s *Store) LatestSession() (*Session, error) {
 	return &sess, nil
 }
 
-// TopicsForSession returns all topics for a session, ordered by segment range.
-func (s *Store) TopicsForSession(sessionID string) ([]Topic, error) {
-	rows, err := s.db.Query(`
-		SELECT id, sessionId, title, summary, segmentRangeStart, segmentRangeEnd, createdAt
-		FROM topics
-		WHERE sessionId = ?
-		ORDER BY segmentRangeStart ASC
-	`, sessionID)
-	if err != nil {
-		return nil, fmt.Errorf("query topics: %w", err)
-	}
-	defer rows.Close()
-
-	var topics []Topic
-	for rows.Next() {
-		var t Topic
-		var createdAt float64
-		if err := rows.Scan(&t.ID, &t.SessionID, &t.Title, &t.Summary,
-			&t.SegmentRangeStart, &t.SegmentRangeEnd, &createdAt); err != nil {
-			return nil, fmt.Errorf("scan topic: %w", err)
-		}
-		t.CreatedAt = timeFromUnix(createdAt)
-		topics = append(topics, t)
-	}
-	return topics, rows.Err()
-}
-
-// LatestSummary returns the most recent summary for a session.
-func (s *Store) LatestSummary(sessionID string) (*Summary, error) {
-	row := s.db.QueryRow(`
-		SELECT id, sessionId, content, summaryType, segmentRangeStart, segmentRangeEnd, modelId, createdAt
-		FROM summaries
-		WHERE sessionId = ?
-		ORDER BY createdAt DESC, rowid DESC
-		LIMIT 1
-	`, sessionID)
-
-	var sum Summary
-	var createdAt float64
-	if err := row.Scan(&sum.ID, &sum.SessionID, &sum.Content, &sum.SummaryType,
-		&sum.SegmentRangeStart, &sum.SegmentRangeEnd, &sum.ModelID, &createdAt); err != nil {
-		if err == sql.ErrNoRows {
-			return nil, nil
-		}
-		return nil, fmt.Errorf("scan summary: %w", err)
-	}
-	sum.CreatedAt = timeFromUnix(createdAt)
-	return &sum, nil
-}
-
-// SummariesForSession returns all summaries for a session.
-func (s *Store) SummariesForSession(sessionID string) ([]Summary, error) {
-	rows, err := s.db.Query(`
-		SELECT id, sessionId, content, summaryType, segmentRangeStart, segmentRangeEnd, modelId, createdAt
-		FROM summaries
-		WHERE sessionId = ?
-		ORDER BY createdAt ASC
-	`, sessionID)
-	if err != nil {
-		return nil, fmt.Errorf("query summaries: %w", err)
-	}
-	defer rows.Close()
-
-	var summaries []Summary
-	for rows.Next() {
-		var sum Summary
-		var createdAt float64
-		if err := rows.Scan(&sum.ID, &sum.SessionID, &sum.Content, &sum.SummaryType,
-			&sum.SegmentRangeStart, &sum.SegmentRangeEnd, &sum.ModelID, &createdAt); err != nil {
-			return nil, fmt.Errorf("scan summary: %w", err)
-		}
-		sum.CreatedAt = timeFromUnix(createdAt)
-		summaries = append(summaries, sum)
-	}
-	return summaries, rows.Err()
-}
-
 // SegmentsForSession returns paginated segments for a session, in audio
 // order.
 //
@@ -370,29 +293,6 @@ func (s *Store) SegmentsForSession(sessionID string, limit, offset int) ([]Segme
 		ORDER BY captured_at ASC, sequenceNumber ASC
 		LIMIT ? OFFSET ?
 	`, sessionID, limit, offset)
-	if err != nil {
-		return nil, fmt.Errorf("query segments: %w", err)
-	}
-	defer rows.Close()
-	return scanSegments(rows)
-}
-
-// SegmentsForRange returns segments within a sequence number range for a
-// session, in audio order.
-//
-// Default-filter (U9): excludes `duplicate_of IS NOT NULL`.
-//
-// The sequence range stays the selection predicate — topics and summaries
-// address segments by `segmentRangeStart`/`End`, so that is the contract —
-// but the rows come back ordered by `startedAt` (#81).
-func (s *Store) SegmentsForRange(sessionID string, start, end int) ([]Segment, error) {
-	rows, err := s.db.Query(`
-		SELECT id, sessionId, text, startedAt, endedAt, captured_at, confidence, sequenceNumber, createdAt, source, speaker_id
-		FROM segments
-		WHERE sessionId = ? AND sequenceNumber >= ? AND sequenceNumber <= ?
-		  AND duplicate_of IS NULL
-		ORDER BY captured_at ASC, sequenceNumber ASC
-	`, sessionID, start, end)
 	if err != nil {
 		return nil, fmt.Errorf("query segments: %w", err)
 	}
@@ -454,70 +354,7 @@ func (s *Store) SearchSegments(query, sessionID string, limit int) ([]Segment, e
 	return scanSegments(rows)
 }
 
-// SearchTopics searches topic titles and summaries using LIKE.
-func (s *Store) SearchTopics(query string, limit int) ([]Topic, error) {
-	pattern := "%" + escapeLike(query) + "%"
-	rows, err := s.db.Query(`
-		SELECT id, sessionId, title, summary, segmentRangeStart, segmentRangeEnd, createdAt
-		FROM topics
-		WHERE title LIKE ? ESCAPE '\' OR summary LIKE ? ESCAPE '\'
-		ORDER BY createdAt DESC
-		LIMIT ?
-	`, pattern, pattern, limit)
-	if err != nil {
-		return nil, fmt.Errorf("search topics: %w", err)
-	}
-	defer rows.Close()
-
-	var topics []Topic
-	for rows.Next() {
-		var t Topic
-		var createdAt float64
-		if err := rows.Scan(&t.ID, &t.SessionID, &t.Title, &t.Summary,
-			&t.SegmentRangeStart, &t.SegmentRangeEnd, &createdAt); err != nil {
-			return nil, fmt.Errorf("scan topic: %w", err)
-		}
-		t.CreatedAt = timeFromUnix(createdAt)
-		topics = append(topics, t)
-	}
-	return topics, rows.Err()
-}
-
-// SearchSummaries searches summary content using LIKE.
-func (s *Store) SearchSummaries(query, sessionID string, limit int) ([]Summary, error) {
-	sqlQuery := `SELECT id, sessionId, content, summaryType, segmentRangeStart, segmentRangeEnd, modelId, createdAt
-		FROM summaries WHERE content LIKE ? ESCAPE '\'`
-	args := []any{"%" + escapeLike(query) + "%"}
-
-	if sessionID != "" {
-		sqlQuery += ` AND sessionId = ?`
-		args = append(args, sessionID)
-	}
-
-	sqlQuery += ` ORDER BY createdAt DESC LIMIT ?`
-	args = append(args, limit)
-
-	rows, err := s.db.Query(sqlQuery, args...)
-	if err != nil {
-		return nil, fmt.Errorf("search summaries: %w", err)
-	}
-	defer rows.Close()
-
-	var summaries []Summary
-	for rows.Next() {
-		var sum Summary
-		var createdAt float64
-		if err := rows.Scan(&sum.ID, &sum.SessionID, &sum.Content, &sum.SummaryType,
-			&sum.SegmentRangeStart, &sum.SegmentRangeEnd, &sum.ModelID, &createdAt); err != nil {
-			return nil, fmt.Errorf("scan summary: %w", err)
-		}
-		sum.CreatedAt = timeFromUnix(createdAt)
-		summaries = append(summaries, sum)
-	}
-	return summaries, rows.Err()
-}
-
-// SessionCounts returns segment, topic, and summary counts for a session.
+// SessionCounts returns the transcript segment count for a session.
 //
 // Default-filter (U9): segment count excludes `duplicate_of IS NOT NULL`
 // rows, matching the default-filter applied by the segment readers.
@@ -526,14 +363,6 @@ func (s *Store) SessionCounts(sessionID string) (SessionCounts, error) {
 	err := s.db.QueryRow(`SELECT COUNT(*) FROM segments WHERE sessionId = ? AND duplicate_of IS NULL`, sessionID).Scan(&c.Segments)
 	if err != nil {
 		return c, fmt.Errorf("count segments: %w", err)
-	}
-	err = s.db.QueryRow(`SELECT COUNT(*) FROM topics WHERE sessionId = ?`, sessionID).Scan(&c.Topics)
-	if err != nil {
-		return c, fmt.Errorf("count topics: %w", err)
-	}
-	err = s.db.QueryRow(`SELECT COUNT(*) FROM summaries WHERE sessionId = ?`, sessionID).Scan(&c.Summaries)
-	if err != nil {
-		return c, fmt.Errorf("count summaries: %w", err)
 	}
 	return c, nil
 }

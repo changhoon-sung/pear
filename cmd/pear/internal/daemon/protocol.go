@@ -76,19 +76,17 @@ type Response struct {
 
 // Event is streamed from the daemon to subscribed clients.
 type Event struct {
-	Event           string   `json:"event"`
-	Text            string   `json:"text,omitempty"`
-	Source          string   `json:"source,omitempty"`
-	Mic             *float32 `json:"mic,omitempty"`
-	Sys             *float32 `json:"sys,omitempty"`
-	SessionID       string   `json:"sessionId,omitempty"`
-	SequenceNumber  *int     `json:"sequenceNumber,omitempty"`
-	Title           string   `json:"title,omitempty"`
-	Message         string   `json:"message,omitempty"`
-	Transient       *bool    `json:"transient,omitempty"`
-	Recording       *bool    `json:"recording,omitempty"`
-	ModelProcessing *bool    `json:"modelProcessing,omitempty"`
-	StartedAt       *float64 `json:"startedAt,omitempty"`
+	Event          string   `json:"event"`
+	Text           string   `json:"text,omitempty"`
+	Source         string   `json:"source,omitempty"`
+	Mic            *float32 `json:"mic,omitempty"`
+	Sys            *float32 `json:"sys,omitempty"`
+	SessionID      string   `json:"sessionId,omitempty"`
+	SequenceNumber *int     `json:"sequenceNumber,omitempty"`
+	Message        string   `json:"message,omitempty"`
+	Transient      *bool    `json:"transient,omitempty"`
+	Recording      *bool    `json:"recording,omitempty"`
+	StartedAt      *float64 `json:"startedAt,omitempty"`
 
 	// Pause-state event payload. The daemon emits an `event:"pause_state"`
 	// on every transition into and out of `.paused`. (U10)

@@ -4,14 +4,14 @@ import (
 	"context"
 	"time"
 
-	"pear/internal/db"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
+	"pear/internal/db"
 )
 
 func registerOverview(s *server.MCPServer, store *db.Store) {
 	tool := mcp.NewTool("get_overview",
-		mcp.WithDescription("Get a high-level summary of the Pear database — total sessions, active session, recent sessions with topic counts, and date range. Start here to orient yourself. When a session is active, `active_session_lag` reports how far transcription has fallen behind the audio."),
+		mcp.WithDescription("Get a high-level summary of the Pear database — total sessions, active session, recent sessions with segment counts, and date range. Start here to orient yourself. When a session is active, `active_session_lag` reports how far transcription has fallen behind the audio."),
 	)
 
 	s.AddTool(tool, func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -56,8 +56,6 @@ type sessionBrief struct {
 type sessionWithCountsBrief struct {
 	sessionBrief
 	SegmentCount int `json:"segment_count"`
-	TopicCount   int `json:"topic_count"`
-	SummaryCount int `json:"summary_count"`
 }
 
 type dateRange struct {
@@ -79,8 +77,6 @@ func formatOverview(o *db.Overview, activeLag *db.SessionLag) overviewResponse {
 		resp.RecentSessions = append(resp.RecentSessions, sessionWithCountsBrief{
 			sessionBrief: *formatSessionBrief(&swc.Session),
 			SegmentCount: swc.Counts.Segments,
-			TopicCount:   swc.Counts.Topics,
-			SummaryCount: swc.Counts.Summaries,
 		})
 	}
 	if resp.RecentSessions == nil {

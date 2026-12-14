@@ -43,7 +43,6 @@ var (
 	LevelEmptyStyle  = DividerStyle
 	LiveBadgeStyle   = MicLabelStyle.Bold(true)
 	ScrollBadgeStyle = HeaderStyle.Bold(true)
-	SummaryStyle     = HeaderStyle.Bold(true)
 
 	RecordingDotStyle   = lipgloss.NewStyle().Foreground(colorAlert).Bold(true)
 	IdleDotStyle        = DimStyle

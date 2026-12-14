@@ -2,18 +2,17 @@ package mcp
 
 import (
 	"context"
-	"fmt"
 	"time"
 
-	"pear/internal/db"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
+	"pear/internal/db"
 )
 
 func registerSessions(s *server.MCPServer, store *db.Store) {
 	// list_sessions
 	listTool := mcp.NewTool("list_sessions",
-		mcp.WithDescription("List recording sessions with optional filters. Returns sessions ordered by start time (newest first) with titles, place names when available, and segment/topic/summary counts."),
+		mcp.WithDescription("List recording sessions with optional filters. Returns sessions ordered by start time (newest first) with titles, place names when available, and segment counts."),
 		mcp.WithNumber("limit",
 			mcp.Description("Maximum number of sessions to return (default 20, max 100)"),
 		),
@@ -52,8 +51,6 @@ func registerSessions(s *server.MCPServer, store *db.Store) {
 			result = append(result, sessionWithCountsBrief{
 				sessionBrief: *formatSessionBrief(&swc.Session),
 				SegmentCount: swc.Counts.Segments,
-				TopicCount:   swc.Counts.Topics,
-				SummaryCount: swc.Counts.Summaries,
 			})
 		}
 
@@ -62,7 +59,7 @@ func registerSessions(s *server.MCPServer, store *db.Store) {
 
 	// get_session
 	getTool := mcp.NewTool("get_session",
-		mcp.WithDescription("Get detailed info about a single recording session, including all topics, the latest summary, and pipeline lag. Check `lag` before concluding a live session has gone quiet: a nonzero `recent_ingest_lag_seconds` means transcription is behind and more segments are still coming for audio that already happened."),
+		mcp.WithDescription("Get detailed info about a single recording session, including its title, location, segment count, and pipeline lag. Check `lag` before concluding a live session has gone quiet: a nonzero `recent_ingest_lag_seconds` means transcription is behind and more segments are still coming for audio that already happened."),
 		mcp.WithString("session_id",
 			mcp.Required(),
 			mcp.Description("The session ID to look up"),
@@ -83,16 +80,6 @@ func registerSessions(s *server.MCPServer, store *db.Store) {
 			return mcp.NewToolResultError("session not found: " + sessionID), nil
 		}
 
-		topics, err := store.TopicsForSession(sessionID)
-		if err != nil {
-			return mcp.NewToolResultError(err.Error()), nil
-		}
-
-		summary, err := store.LatestSummary(sessionID)
-		if err != nil {
-			return mcp.NewToolResultError(err.Error()), nil
-		}
-
 		counts, err := store.SessionCounts(sessionID)
 		if err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
@@ -103,7 +90,7 @@ func registerSessions(s *server.MCPServer, store *db.Store) {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
 
-		return jsonResult(formatSessionDetail(sess, topics, summary, counts, lag))
+		return jsonResult(formatSessionDetail(sess, counts, lag))
 	})
 }
 
@@ -132,38 +119,18 @@ func formatLag(l *db.SessionLag) *lagBrief {
 }
 
 type sessionDetailResponse struct {
-	ID           string        `json:"id"`
-	Title        string        `json:"title,omitempty"`
-	LocationName string        `json:"location_name,omitempty"`
-	Status       string        `json:"status"`
-	Locale       string        `json:"locale"`
-	StartedAt    string        `json:"started_at"`
-	EndedAt      *string       `json:"ended_at,omitempty"`
-	SegmentCount int           `json:"segment_count"`
-	TopicCount   int           `json:"topic_count"`
-	SummaryCount int           `json:"summary_count"`
-	Topics       []topicBrief  `json:"topics"`
-	Summary      *summaryBrief `json:"latest_summary,omitempty"`
-	Lag          *lagBrief     `json:"lag,omitempty"`
+	ID           string    `json:"id"`
+	Title        string    `json:"title,omitempty"`
+	LocationName string    `json:"location_name,omitempty"`
+	Status       string    `json:"status"`
+	Locale       string    `json:"locale"`
+	StartedAt    string    `json:"started_at"`
+	EndedAt      *string   `json:"ended_at,omitempty"`
+	SegmentCount int       `json:"segment_count"`
+	Lag          *lagBrief `json:"lag,omitempty"`
 }
 
-type topicBrief struct {
-	ID        string `json:"id"`
-	Title     string `json:"title"`
-	Summary   string `json:"summary"`
-	SegRange  string `json:"segment_range"`
-	CreatedAt string `json:"created_at"`
-}
-
-type summaryBrief struct {
-	ID          string `json:"id"`
-	Content     string `json:"content"`
-	SummaryType string `json:"summary_type"`
-	SegRange    string `json:"segment_range"`
-	CreatedAt   string `json:"created_at"`
-}
-
-func formatSessionDetail(s *db.Session, topics []db.Topic, summary *db.Summary, counts db.SessionCounts, lag *db.SessionLag) sessionDetailResponse {
+func formatSessionDetail(s *db.Session, counts db.SessionCounts, lag *db.SessionLag) sessionDetailResponse {
 	resp := sessionDetailResponse{
 		ID:           s.ID,
 		Title:        s.Title,
@@ -172,9 +139,6 @@ func formatSessionDetail(s *db.Session, topics []db.Topic, summary *db.Summary, 
 		Locale:       s.Locale,
 		StartedAt:    s.StartedAt.Format(time.RFC3339),
 		SegmentCount: counts.Segments,
-		TopicCount:   counts.Topics,
-		SummaryCount: counts.Summaries,
-		Topics:       make([]topicBrief, 0, len(topics)),
 		Lag:          formatLag(lag),
 	}
 
@@ -183,29 +147,5 @@ func formatSessionDetail(s *db.Session, topics []db.Topic, summary *db.Summary, 
 		resp.EndedAt = &e
 	}
 
-	for _, t := range topics {
-		resp.Topics = append(resp.Topics, topicBrief{
-			ID:        t.ID,
-			Title:     t.Title,
-			Summary:   t.Summary,
-			SegRange:  formatRange(t.SegmentRangeStart, t.SegmentRangeEnd),
-			CreatedAt: t.CreatedAt.Format(time.RFC3339),
-		})
-	}
-
-	if summary != nil {
-		resp.Summary = &summaryBrief{
-			ID:          summary.ID,
-			Content:     summary.Content,
-			SummaryType: summary.SummaryType,
-			SegRange:    formatRange(summary.SegmentRangeStart, summary.SegmentRangeEnd),
-			CreatedAt:   summary.CreatedAt.Format(time.RFC3339),
-		}
-	}
-
 	return resp
-}
-
-func formatRange(start, end int) string {
-	return fmt.Sprintf("%d-%d", start, end)
 }

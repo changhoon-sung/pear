@@ -76,34 +76,9 @@ type Segment struct {
 	SpeakerID string
 }
 
-// Topic represents an extracted topic.
-type Topic struct {
-	ID                string
-	SessionID         string
-	Title             string
-	Summary           string
-	SegmentRangeStart int
-	SegmentRangeEnd   int
-	CreatedAt         time.Time
-}
-
-// Summary represents an LLM-generated summary.
-type Summary struct {
-	ID                string
-	SessionID         string
-	Content           string
-	SummaryType       string
-	SegmentRangeStart int
-	SegmentRangeEnd   int
-	ModelID           string
-	CreatedAt         time.Time
-}
-
 // SessionCounts holds aggregate counts for a session.
 type SessionCounts struct {
-	Segments  int
-	Topics    int
-	Summaries int
+	Segments int
 }
 
 // SessionLag describes how far the daemon's write side has fallen behind

@@ -214,32 +214,6 @@ func TestEventError(t *testing.T) {
 	}
 }
 
-func TestEventModelProcessing(t *testing.T) {
-	j := `{"event":"model_processing","modelProcessing":true}`
-
-	var ev Event
-	if err := json.Unmarshal([]byte(j), &ev); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-
-	if ev.ModelProcessing == nil || !*ev.ModelProcessing {
-		t.Errorf("modelProcessing = %v, want true", ev.ModelProcessing)
-	}
-}
-
-func TestEventTopics(t *testing.T) {
-	j := `{"event":"topics","title":"Project Planning, Code Review"}`
-
-	var ev Event
-	if err := json.Unmarshal([]byte(j), &ev); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-
-	if ev.Title != "Project Planning, Code Review" {
-		t.Errorf("title = %q", ev.Title)
-	}
-}
-
 func TestEventModelStatusReady(t *testing.T) {
 	j := `{"event":"model_status","component":"transcription","state":"ready"}`
 

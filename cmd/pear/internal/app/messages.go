@@ -79,55 +79,8 @@ type ErrorEventMsg struct {
 	Transient bool
 }
 
-// ModelProcessingMsg indicates LLM processing state.
-type ModelProcessingMsg struct {
-	Processing bool
-}
-
-// TopicsEventMsg signals that topics have been updated.
-type TopicsEventMsg struct {
-	Title string
-}
-
 // ClearTransientErrorMsg clears a transient error after a timeout.
 type ClearTransientErrorMsg struct{}
-
-// TopicsLoadedMsg carries topics loaded from SQLite.
-type TopicsLoadedMsg struct {
-	Topics []TopicLoaded
-}
-
-// TopicLoaded carries a topic from the database.
-type TopicLoaded struct {
-	ID                string
-	Title             string
-	Summary           string
-	SegmentRangeStart int
-	SegmentRangeEnd   int
-}
-
-// TopicSegmentsLoadedMsg carries segments for an expanded topic.
-type TopicSegmentsLoadedMsg struct {
-	TopicID  string
-	Segments []TopicSegment
-}
-
-// TopicSegment is a segment belonging to a topic.
-type TopicSegment struct {
-	Text   string
-	Source string
-	SeqNum int
-
-	// SpeakerID is the diarization UUID assigned to this segment.
-	// Empty when the daemon has not clustered this row (pre-diarization
-	// session or short / unassigned segment).
-	SpeakerID string
-}
-
-// SummaryLoadedMsg carries the latest session summary.
-type SummaryLoadedMsg struct {
-	Content string
-}
 
 // ReconnectTickMsg triggers a reconnection attempt.
 type ReconnectTickMsg struct{}

@@ -49,27 +49,6 @@ func createTestDB(t *testing.T) *sql.DB {
 			speaker_id TEXT,
 			UNIQUE(sessionId, sequenceNumber)
 		);
-
-		CREATE TABLE topics (
-			id TEXT PRIMARY KEY,
-			sessionId TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
-			title TEXT NOT NULL,
-			summary TEXT NOT NULL,
-			segmentRangeStart INTEGER NOT NULL,
-			segmentRangeEnd INTEGER NOT NULL,
-			createdAt REAL NOT NULL
-		);
-
-		CREATE TABLE summaries (
-			id TEXT PRIMARY KEY,
-			sessionId TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
-			content TEXT NOT NULL,
-			summaryType TEXT NOT NULL,
-			segmentRangeStart INTEGER NOT NULL,
-			segmentRangeEnd INTEGER NOT NULL,
-			modelId TEXT NOT NULL,
-			createdAt REAL NOT NULL
-		);
 	`
 	if _, err := db.Exec(schema); err != nil {
 		t.Fatalf("create schema: %v", err)
@@ -82,7 +61,7 @@ func createTestDB(t *testing.T) *sql.DB {
 func seedTestData(t *testing.T, rawDB *sql.DB) {
 	t.Helper()
 
-	// Session 1: completed, 1 hour ago, with segments, topics, and summaries
+	// Session 1: completed, 1 hour ago, with segments
 	s1Start := 1710000000.0 // fixed timestamps for deterministic tests
 	s1End := s1Start + 3600
 	rawDB.Exec(`INSERT INTO sessions (id, locale, startedAt, endedAt, title, status, createdAt)
@@ -101,14 +80,6 @@ func seedTestData(t *testing.T, rawDB *sql.DB) {
 			s1Start+float64(i)*10)
 	}
 
-	rawDB.Exec(`INSERT INTO topics (id, sessionId, title, summary, segmentRangeStart, segmentRangeEnd, createdAt)
-		VALUES ('top-1', 'sess-1', 'Sprint Planning', 'Discussion about next sprint goals', 1, 5, ?)`, s1Start+100)
-	rawDB.Exec(`INSERT INTO topics (id, sessionId, title, summary, segmentRangeStart, segmentRangeEnd, createdAt)
-		VALUES ('top-2', 'sess-1', 'Code Review', 'Reviewing the auth module', 6, 10, ?)`, s1Start+200)
-
-	rawDB.Exec(`INSERT INTO summaries (id, sessionId, content, summaryType, segmentRangeStart, segmentRangeEnd, modelId, createdAt)
-		VALUES ('sum-1', 'sess-1', 'Team discussed sprint goals and reviewed auth module.', 'rolling', 1, 10, 'local-llm', ?)`, s1Start+300)
-
 	// Session 2: active, started recently
 	s2Start := s1Start + 7200
 	rawDB.Exec(`INSERT INTO sessions (id, locale, startedAt, status, createdAt)
@@ -124,9 +95,6 @@ func seedTestData(t *testing.T, rawDB *sql.DB) {
 			s2Start+float64(i)*10,
 			i, s2Start+float64(i)*10)
 	}
-
-	rawDB.Exec(`INSERT INTO topics (id, sessionId, title, summary, segmentRangeStart, segmentRangeEnd, createdAt)
-		VALUES ('top-3', 'sess-2', 'Architecture Discussion', 'Talking about MCP server design', 1, 3, ?)`, s2Start+100)
 
 	// Session 3: interrupted, oldest
 	s3Start := s1Start - 86400

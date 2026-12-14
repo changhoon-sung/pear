@@ -19,14 +19,6 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-// PanelFocus tracks which panel has keyboard focus.
-type PanelFocus int
-
-const (
-	FocusTopics PanelFocus = iota
-	FocusTranscript
-)
-
 // EngineStatus mirrors the Swift `EngineStatus` enum at
 // `daemon/Sources/PearDaemon/Engine/RecordingEngineDelegate.swift`.
 // Used by the U9 health-surface status bar.
@@ -137,17 +129,6 @@ type TranscriptEntry struct {
 	DuplicateOfSeq int
 }
 
-// TopicDisplay holds a topic for display in the topic panel.
-type TopicDisplay struct {
-	ID                string
-	Title             string
-	Summary           string
-	SegmentRangeStart int
-	SegmentRangeEnd   int
-	Expanded          bool
-	Segments          []TopicSegment // loaded on expand
-}
-
 // Model is the root bubbletea model for the Pear TUI.
 type Model struct {
 	// Connection state
@@ -254,15 +235,6 @@ type Model struct {
 	micMeter meterEnvelope
 	sysMeter meterEnvelope
 
-	// Topics
-	topics          []TopicDisplay
-	selectedTopic   int
-	modelProcessing bool
-
-	// Summary
-	summaryText string
-	showSummary bool
-
 	// Transcription language, confirmed by the daemon.
 	locale                  string
 	lowLatencyTranscription bool
@@ -270,12 +242,10 @@ type Model struct {
 	modePending             bool
 
 	// UI state
-	focusedPanel     PanelFocus
 	width            int
 	height           int
 	transcriptScroll int
 	transcriptLive   bool
-	topicScroll      int
 
 	// Errors
 	errorMessage   string
@@ -337,7 +307,6 @@ func New() Model {
 	m := Model{
 		statusText:            "Connecting to pear-daemon...",
 		transcriptLive:        true,
-		focusedPanel:          FocusTranscript,
 		partials:              make(map[string]string),
 		healMarkers:           make(map[int]string),
 		showFirstLaunchBanner: shouldShowFirstLaunchBanner(),
@@ -680,58 +649,6 @@ func reconnectCmd(attempt int) tea.Cmd {
 	})
 }
 
-// loadTopicsCmd reads topics from SQLite for the given session.
-func loadTopicsCmd(store *db.Store, sessionID string) tea.Cmd {
-	return func() tea.Msg {
-		topics, err := store.TopicsForSession(sessionID)
-		if err != nil {
-			return TopicsLoadedMsg{} // silently ignore DB errors
-		}
-		var loaded []TopicLoaded
-		for _, t := range topics {
-			loaded = append(loaded, TopicLoaded{
-				ID:                t.ID,
-				Title:             t.Title,
-				Summary:           t.Summary,
-				SegmentRangeStart: t.SegmentRangeStart,
-				SegmentRangeEnd:   t.SegmentRangeEnd,
-			})
-		}
-		return TopicsLoadedMsg{Topics: loaded}
-	}
-}
-
-// loadTopicSegmentsCmd reads segments for a topic's range from SQLite.
-func loadTopicSegmentsCmd(store *db.Store, sessionID, topicID string, start, end int) tea.Cmd {
-	return func() tea.Msg {
-		segments, err := store.SegmentsForRange(sessionID, start, end)
-		if err != nil {
-			return TopicSegmentsLoadedMsg{TopicID: topicID}
-		}
-		loaded := make([]TopicSegment, 0, len(segments))
-		for _, s := range segments {
-			loaded = append(loaded, TopicSegment{
-				Text:      s.Text,
-				Source:    s.Source,
-				SeqNum:    s.SequenceNumber,
-				SpeakerID: s.SpeakerID,
-			})
-		}
-		return TopicSegmentsLoadedMsg{TopicID: topicID, Segments: loaded}
-	}
-}
-
-// loadSummaryCmd reads the latest summary from SQLite.
-func loadSummaryCmd(store *db.Store, sessionID string) tea.Cmd {
-	return func() tea.Msg {
-		summary, err := store.LatestSummary(sessionID)
-		if err != nil || summary == nil {
-			return SummaryLoadedMsg{}
-		}
-		return SummaryLoadedMsg{Content: summary.Content}
-	}
-}
-
 // openStoreCmd opens the SQLite store.
 func openStoreCmd() tea.Cmd {
 	return func() tea.Msg {
@@ -1028,44 +945,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
-	case TopicsLoadedMsg:
-		m.topics = m.topics[:0]
-		for _, t := range msg.Topics {
-			m.topics = append(m.topics, TopicDisplay{
-				ID:                t.ID,
-				Title:             t.Title,
-				Summary:           t.Summary,
-				SegmentRangeStart: t.SegmentRangeStart,
-				SegmentRangeEnd:   t.SegmentRangeEnd,
-			})
-		}
-		if m.selectedTopic >= len(m.topics) {
-			m.selectedTopic = max(0, len(m.topics)-1)
-		}
-		return m, nil
-
-	case TopicSegmentsLoadedMsg:
-		for i := range m.topics {
-			if m.topics[i].ID == msg.TopicID {
-				m.topics[i].Segments = msg.Segments
-				break
-			}
-		}
-		// Fold any speakers carried on the DB-loaded segments into the
-		// per-session first-seen order. This keeps the labels stable
-		// when a user expands a historical topic before any live
-		// `speaker_label` events have arrived for the current session
-		// — the topic-segment panel and the main transcript share the
-		// same speaker-N numbering.
-		for _, seg := range msg.Segments {
-			m.noteSpeaker(seg.SpeakerID)
-		}
-		return m, nil
-
-	case SummaryLoadedMsg:
-		m.summaryText = msg.Content
-		return m, nil
-
 	case clearPulsePassedMsg:
 		if m.healthPulseNotice == pulsePassed {
 			m.healthPulseNotice = ""
@@ -1126,29 +1005,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.scrollToBottom()
 		}
 
-		// Update m.sessionID so right-hand panels (topics / summary) start
-		// loading data for the NEW session instead of staying anchored to
-		// the old one. Mirror the StartResponseMsg pattern (line ~585):
-		// only overwrite when the response carries a non-empty sessionId.
-		var cmds []tea.Cmd
 		if msg.Response.SessionID != "" && msg.Response.SessionID != m.sessionID {
 			m.sessionID = msg.Response.SessionID
-			// Reset right-hand panels for the fresh session and trigger
-			// reloads. Topics for a freshly-opened session are empty
-			// initially, so the load is mostly to clear the prior
-			// session's view; the daemon will emit a `topics` event when
-			// the LLM finishes the first extraction.
-			m.topics = m.topics[:0]
-			m.selectedTopic = 0
-			// Speaker labels are per-session — the new session starts at
-			// "Speaker 1" again even if the same physical person is
-			// speaking.
 			m.resetSpeakerOrder()
-
 		}
-		// On success the daemon will also emit a fresh status / segment
-		// stream against the new session.
-		return m, tea.Batch(cmds...)
+		return m, nil
 
 	case PauseHintMsg:
 		m.pauseHint = true
@@ -1326,7 +1187,7 @@ func (m *Model) rememberPendingDedup(sessionID string, seqNum, dupOfSeq int) {
 // handleEvent processes a daemon event and returns any resulting command.
 //
 // Event types (mirrored from EventBroadcaster.swift):
-//   - partial / level / segment / topics / model_processing — unchanged
+//   - partial / level / segment — unchanged
 //   - status (recording: bool) — translated to engineStatus
 //   - pause_state (paused / pausedIndefinitely / pauseExpiresAt) — U10
 //   - error with message containing "recovering: ..." — sets engineStatus
@@ -1445,11 +1306,6 @@ func (m *Model) handleEvent(ev daemon.Event) tea.Cmd {
 			m.rememberPendingDedup(ev.SessionID, *ev.SequenceNumber, *ev.DuplicateOfSequence)
 		}
 
-	case "model_processing":
-		if ev.ModelProcessing != nil {
-			m.modelProcessing = *ev.ModelProcessing
-		}
-
 	case "model_status":
 		// #62: an on-device model pipeline changed readiness. Track
 		// transcription (Layer A) and diarization (Layer B) independently.
@@ -1510,10 +1366,6 @@ func (m *Model) handleEvent(ev daemon.Event) tea.Cmd {
 		m.noteSpeaker(ev.SpeakerID)
 		return nil
 
-	case "topics":
-		// Historical summaries remain available through MCP, not live generation.
-		return nil
-
 	case "error":
 		// U5 recovering / healed / recoveryExhausted are currently
 		// multiplexed onto the error wire channel. Sniff the message
@@ -1554,10 +1406,6 @@ func (m *Model) handleEvent(ev daemon.Event) tea.Cmd {
 			if m.engineStatus == StatusRecovering {
 				m.engineStatus = StatusRecording
 			}
-			// Refresh segment list from the DB so heal_marker columns
-			// arrive via SegmentsForRange / DB refresh paths. For now
-			// the marker is just stamped on the next segment we see —
-			// the DB read happens on topic expansion.
 			return nil
 
 		case strings.HasPrefix(ev.Message, "recovery_exhausted:"):
@@ -1776,10 +1624,6 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.transcriptScroll = min(m.transcriptScroll, m.maxTranscriptScroll())
 		return m, nil
 
-	case "tab", "s", "S", "enter":
-		// This TUI is a transcription surface; summaries/topics are not generated.
-		return m, nil
-
 	case "j":
 		return m.handleKey(tea.KeyMsg{Type: tea.KeyDown})
 
@@ -1787,22 +1631,18 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.handleKey(tea.KeyMsg{Type: tea.KeyUp})
 
 	case "up":
-		if m.focusedPanel == FocusTranscript {
-			m.transcriptLive = false
-			if m.transcriptScroll > 0 {
-				m.transcriptScroll--
-			}
+		m.transcriptLive = false
+		if m.transcriptScroll > 0 {
+			m.transcriptScroll--
 		}
 		return m, nil
 
 	case "down":
-		if m.focusedPanel == FocusTranscript {
-			maxScroll := m.maxTranscriptScroll()
-			m.transcriptScroll++
-			if m.transcriptScroll >= maxScroll {
-				m.transcriptScroll = maxScroll
-				m.transcriptLive = true
-			}
+		maxScroll := m.maxTranscriptScroll()
+		m.transcriptScroll++
+		if m.transcriptScroll >= maxScroll {
+			m.transcriptScroll = maxScroll
+			m.transcriptLive = true
 		}
 		return m, nil
 
@@ -1837,13 +1677,6 @@ func (m Model) maxTranscriptScroll() int {
 func (m Model) transcriptVisibleLines() int {
 	_, _, height := m.liveFrame()
 	return height
-}
-
-func (m Model) topicPanelWidth() int {
-	if m.width == 0 {
-		return 30
-	}
-	return max(20, m.width*30/100)
 }
 
 func (m Model) transcriptPanelWidth() int {
@@ -2005,7 +1838,7 @@ func (m Model) renderHeader() string {
 }
 
 // renderStatusBar produces the U9 health-surface status bar. State
-// label is highest priority; meters / spinner are the first to drop on
+// label is highest priority; meters are the first to drop on
 // narrow terminals (per the Refinements overflow policy).
 func (m Model) renderStatusBar() string {
 	state, isRecording := m.statusLabel()
@@ -2023,9 +1856,6 @@ func (m Model) renderStatusBar() string {
 		}
 	}
 
-	// AI processing spinner.
-	var processing string
-
 	// Pause hint flash (Shift+N while paused). Sits at the bottom of
 	// the status bar but rendered inline here for compactness; clears
 	// after ~2s.
@@ -2039,7 +1869,7 @@ func (m Model) renderStatusBar() string {
 	// case is NOT here — it gets the prominent banner in View().
 	modelHint := m.modelStatusHint()
 
-	return composeStatusBar(state, lastSeg, lastSegPriority, meters, processing, modelHint, hint, m.width)
+	return composeStatusBar(state, lastSeg, lastSegPriority, meters, modelHint, hint, m.width)
 }
 
 // modelStatusHint builds the subtle status-bar annotation for the #62
@@ -2191,7 +2021,7 @@ func (m Model) lastSegmentAnnotation(isRecording bool) (text string, highPriorit
 }
 
 // composeStatusBar applies the status-bar overflow policy: state label
-// is sticky; drop low-priority last-seg → level meters → spinner in
+// is sticky; drop low-priority last-seg → level meters in
 // that order if the assembled width exceeds the terminal width.
 //
 // Width=0 (no WindowSizeMsg yet) means render everything — no truncation.
@@ -2200,7 +2030,7 @@ func (m Model) lastSegmentAnnotation(isRecording bool) (text string, highPriorit
 // subtle #62 model-readiness annotation; it's the first thing dropped
 // under width pressure (it's purely informational) but kept ahead of the
 // transient pause hint.
-func composeStatusBar(state, lastSeg string, lastSegHigh bool, meters, processing, modelHint, hint string, width int) string {
+func composeStatusBar(state, lastSeg string, lastSegHigh bool, meters, modelHint, hint string, width int) string {
 	parts := []string{state}
 	suffixes := []string{} // appended after state, joined with "  "
 
@@ -2209,9 +2039,6 @@ func composeStatusBar(state, lastSeg string, lastSegHigh bool, meters, processin
 	}
 	if meters != "" {
 		suffixes = append(suffixes, meters)
-	}
-	if processing != "" {
-		suffixes = append(suffixes, processing)
 	}
 	if modelHint != "" {
 		suffixes = append(suffixes, modelHint)
@@ -2228,15 +2055,14 @@ func composeStatusBar(state, lastSeg string, lastSegHigh bool, meters, processin
 	//   1. low-priority last-seg (only when the annotation is informational, not warning)
 	//   2. level meters
 	//   3. last-seg (high priority — yellow warn)
-	//   4. AI processing spinner
-	//   5. #62 model-readiness hint (subtle)
+	//   4. #62 model-readiness hint (subtle)
 	// We keep popping until the line fits.
 	composed := func() string {
 		return strings.Join(append([]string{state}, suffixes...), "  ")
 	}
 	for lipgloss.Width(composed()) > width && len(suffixes) > 0 {
 		// Find the lowest-priority remaining suffix and drop it.
-		idx := lowestPriorityIdx(suffixes, lastSeg, lastSegHigh, meters, processing, modelHint, hint)
+		idx := lowestPriorityIdx(suffixes, lastSeg, lastSegHigh, meters, modelHint, hint)
 		if idx < 0 {
 			break
 		}
@@ -2256,11 +2082,10 @@ func composeStatusBar(state, lastSeg string, lastSegHigh bool, meters, processin
 //  1. last-seg when low-priority (informational only)
 //  2. level meters
 //  3. last-seg when high-priority (yellow warn)
-//  4. processing spinner
-//  5. #62 model-readiness hint (subtle, informational)
-//  6. hint (kept until last — it's transient information that informs
+//  4. #62 model-readiness hint (subtle, informational)
+//  5. hint (kept until last — it's transient information that informs
 //     the user about a just-pressed key)
-func lowestPriorityIdx(suffixes []string, lastSeg string, lastSegHigh bool, meters, processing, modelHint, hint string) int {
+func lowestPriorityIdx(suffixes []string, lastSeg string, lastSegHigh bool, meters, modelHint, hint string) int {
 	// Build an ordered list of the candidates we'd drop.
 	for _, target := range []string{
 		// 1. Low-priority last-seg.
@@ -2269,9 +2094,7 @@ func lowestPriorityIdx(suffixes []string, lastSeg string, lastSegHigh bool, mete
 		meters,
 		// 3. High-priority last-seg.
 		conditionalString(lastSegHigh, lastSeg),
-		// 4. Processing.
-		processing,
-		// 5. Model-readiness hint.
+		// 4. Model-readiness hint.
 		modelHint,
 	} {
 		if target == "" {
@@ -2323,92 +2146,6 @@ func renderMeterCells(label string, filled int) string {
 	return source.Render(label) + " " + bar
 }
 
-func (m Model) renderTopicPanel(width, height int) string {
-	// Header
-	var header string
-	if m.focusedPanel == FocusTopics {
-		header = ui.PanelTitleActiveStyle.Render(fmt.Sprintf("TOPICS (%d)", len(m.topics)))
-	} else {
-		header = ui.PanelTitleStyle.Render(fmt.Sprintf("TOPICS (%d)", len(m.topics)))
-	}
-	header = padRight(header, width)
-
-	var lines []string
-	lines = append(lines, header)
-
-	if len(m.topics) == 0 {
-		lines = append(lines, ui.DimStyle.Render("  No topics yet..."))
-		lines = append(lines, ui.DimStyle.Render("  Topics appear as you speak"))
-	} else {
-		for i, topic := range m.topics {
-			isSelected := i == m.selectedTopic
-			expandMarker := "▸"
-			if topic.Expanded {
-				expandMarker = "▾"
-			}
-
-			var line string
-			if isSelected && m.focusedPanel == FocusTopics {
-				line = ui.SelectedStyle.Render("> "+expandMarker+" ") + ui.SelectedStyle.Render(topic.Title)
-			} else {
-				line = "  " + expandMarker + " " + topic.Title
-			}
-			lines = append(lines, truncateToWidth(line, width))
-
-			if topic.Expanded {
-				// Summary
-				wrapped := wrapText(topic.Summary, max(10, width-6))
-				for _, wl := range wrapped {
-					lines = append(lines, ui.DimStyle.Render("    "+wl))
-				}
-				// Segment range
-				rangeText := fmt.Sprintf("    segments %d-%d", topic.SegmentRangeStart, topic.SegmentRangeEnd)
-				lines = append(lines, ui.DimStyle.Render(rangeText))
-				// Segments (if loaded)
-				if len(topic.Segments) > 0 {
-					for _, seg := range topic.Segments {
-						srcLabel := "MIC"
-						if seg.Source == "systemAudio" {
-							srcLabel = "SYS"
-						}
-						prefix := fmt.Sprintf("      [%s] ", srcLabel)
-						// Speaker-N prefix in the topic-expand panel
-						// mirrors the main transcript renderer; empty
-						// label = no prefix.
-						segText := seg.Text
-						if label := m.speakerLabel(seg.SpeakerID); label != "" {
-							segText = label + ": " + segText
-						}
-						segWrapped := wrapText(segText, max(10, width-len(prefix)-2))
-						for j, sl := range segWrapped {
-							if j == 0 {
-								lines = append(lines, ui.DimStyle.Render(prefix+sl))
-							} else {
-								lines = append(lines, ui.DimStyle.Render(strings.Repeat(" ", len(prefix))+sl))
-							}
-						}
-					}
-				}
-			}
-		}
-	}
-
-	// Pad to height
-	for len(lines) < height {
-		lines = append(lines, strings.Repeat(" ", width))
-	}
-	if len(lines) > height {
-		lines = lines[:height]
-	}
-
-	// Ensure each line is padded to width
-	for i, l := range lines {
-		lines[i] = padRight(l, width)
-	}
-
-	return strings.Join(lines, "\n")
-}
-
 // Each visible entry occupies at least one line. Keep all scrollback while
 // avoiding a full day's worth of text layout on every live meter tick.
 func (m Model) entriesForDisplay(height int) []TranscriptEntry {
@@ -2427,7 +2164,6 @@ func (m Model) entriesForDisplay(height int) []TranscriptEntry {
 
 func (m Model) renderTranscriptPanel(width, height int) string {
 	// Header
-	var header string
 	var badge string
 	if m.transcriptLive {
 		badge = ui.LiveBadgeStyle.Render(" LIVE")
@@ -2435,48 +2171,12 @@ func (m Model) renderTranscriptPanel(width, height int) string {
 		badge = ui.ScrollBadgeStyle.Render(" SCROLL")
 	}
 
-	if m.showSummary {
-		badge = ui.SummaryStyle.Render(" SUMMARY")
-	}
-
-	if m.focusedPanel == FocusTranscript {
-		header = ui.PanelTitleActiveStyle.Render("TRANSCRIPT") + badge
-	} else {
-		header = ui.PanelTitleStyle.Render("TRANSCRIPT") + badge
-	}
+	header := ui.PanelTitleActiveStyle.Render("TRANSCRIPT") + badge
 
 	var lines []string
 	lines = append(lines, header)
 
 	contentHeight := height - 1 // subtract header line
-
-	// Summary view overlay
-	if m.showSummary {
-		lines = append(lines, "")
-		if m.summaryText == "" {
-			lines = append(lines, ui.DimStyle.Render("  No summary yet."))
-			lines = append(lines, ui.DimStyle.Render("  Summaries are generated as you speak."))
-		} else {
-			textWidth := max(10, width-4)
-			wrapped := wrapText(m.summaryText, textWidth)
-			for _, wl := range wrapped {
-				lines = append(lines, "  "+wl)
-			}
-		}
-		lines = append(lines, "")
-		lines = append(lines, ui.DimStyle.Render("  Press s to return to transcript"))
-
-		for len(lines) < height {
-			lines = append(lines, strings.Repeat(" ", width))
-		}
-		if len(lines) > height {
-			lines = lines[:height]
-		}
-		for i, l := range lines {
-			lines[i] = padRight(l, width)
-		}
-		return strings.Join(lines, "\n")
-	}
 
 	if !m.connected {
 		if m.reconnecting {
@@ -2709,7 +2409,7 @@ func renderSessionBoundary(ts time.Time, width int) string {
 	return ui.DimStyle.Render(rule)
 }
 
-// formatHealMarker renders the SegmentsForRange-returned heal marker
+// formatHealMarker renders the heal marker
 // (e.g. "after_gap:12s") as a friendly user-facing annotation.
 func formatHealMarker(marker string) string {
 	const prefix = "after_gap:"
