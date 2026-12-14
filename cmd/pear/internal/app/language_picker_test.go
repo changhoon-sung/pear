@@ -27,7 +27,7 @@ func pickerKey(m Model, key tea.KeyMsg) (Model, tea.Cmd) {
 func TestLanguageSelectionFromEngineKeepsInput(t *testing.T) {
 	m := pickerModel()
 	m.systemAudio = true
-	m, _ = pickerKey(m, engineKey("e"))
+	m, _ = pickerKey(m, engineKey("c"))
 	m, _ = pickerKey(m, tea.KeyMsg{Type: tea.KeyRight})
 	m, _ = pickerKey(m, tea.KeyMsg{Type: tea.KeyDown})
 	data := captureCommand(t, m, tea.KeyMsg{Type: tea.KeyEnter})
@@ -52,19 +52,19 @@ func TestEngineFailureKeepsConfirmedLanguage(t *testing.T) {
 func TestLanguageAndAudioRestoreInEnginePicker(t *testing.T) {
 	m := pickerModel()
 	m, _ = applyUpdate(m, StatusResponseMsg{Response: daemon.Response{OK: true, Locale: "ko-KR", SystemAudio: daemon.BoolPtr(true)}})
-	m, _ = pickerKey(m, engineKey("e"))
-	if m.enginePicker.draft.language != 1 || !m.enginePicker.draft.system || !strings.Contains(m.renderHeader(), "한국어") {
+	m, _ = pickerKey(m, engineKey("c"))
+	if m.configPicker.draft.language != 1 || !m.configPicker.draft.system || !strings.Contains(m.renderHeader(), "한국어") {
 		t.Fatal("picker did not restore daemon settings")
 	}
 	m, cmd := pickerKey(m, tea.KeyMsg{Type: tea.KeyEsc})
-	if cmd != nil || m.enginePicker.open || m.locale != "ko-KR" {
+	if cmd != nil || m.configPicker.open || m.locale != "ko-KR" {
 		t.Fatal("cancel changed locale")
 	}
 }
 
 func TestEnginePickerQuitStillExits(t *testing.T) {
 	m := pickerModel()
-	m, _ = pickerKey(m, engineKey("e"))
+	m, _ = pickerKey(m, engineKey("c"))
 	_, cmd := pickerKey(m, engineKey("q"))
 	if cmd == nil {
 		t.Fatal("quit blocked by picker")

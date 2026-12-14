@@ -34,7 +34,7 @@ func TestLiveFooterIsOneLineWithOnlyPrimaryShortcuts(t *testing.T) {
 				t.Errorf("%d: wrong input in footer: %s", width, footer)
 			}
 			if width >= 64 {
-				for _, item := range []string{"/ Archive", "p Pause", "e Engine", "d Discard", "q Quit", "? Help"} {
+				for _, item := range []string{"/ Archive", "p Pause", "c Config", "d Discard", "q Quit", "? Help"} {
 					if strings.Count(footer, item) != 1 {
 						t.Errorf("%d: missing %q in %q", width, item, footer)
 					}
@@ -66,7 +66,7 @@ func TestFooterReservesRoomForLiveNotices(t *testing.T) {
 		m.entries = append(m.entries, TranscriptEntry{Text: fmt.Sprintf("item %d", i)})
 	}
 	view := ansi.Strip(m.View())
-	if lipgloss.Width(view) > m.width || lipgloss.Height(view) > m.height || !strings.Contains(view, "item 49") || !strings.Contains(view, "e Engine") || !strings.Contains(view, "q Quit") {
+	if lipgloss.Width(view) > m.width || lipgloss.Height(view) > m.height || !strings.Contains(view, "item 49") || !strings.Contains(view, "c Config") || !strings.Contains(view, "q Quit") {
 		t.Fatalf("incomplete live view:\n%s", view)
 	}
 }

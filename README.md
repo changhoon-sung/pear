@@ -56,7 +56,7 @@ Use `list_sessions` to find a conversation, `get_session` to inspect it, and `se
 | Key | Live action |
 | --- | --- |
 | `a` | Switch between microphone only and microphone plus system audio |
-| `e` | Choose backend, recognition mode, language, and input |
+| `c` | Open Config for engine, language, audio input, and minimum recording length |
 | `p` | Pause or resume recording |
 | `Shift+N` | Start a new session while recording continues |
 | `/` | Browse the archive |
@@ -64,11 +64,15 @@ Use `list_sessions` to find a conversation, `get_session` to inspect it, and `se
 | `d` | Discard the current session and quit after confirmation |
 | `?` | Show all shortcuts |
 
-Changing settings with `a` or `e` keeps the recording and transcript in one session. In the engine picker, use Tab or the arrow keys to navigate, Enter to apply, and Esc to cancel. Choose English or Korean for the speech you expect to hear.
+### Config
+
+Press `c` on the live screen. Use Tab or ←/→ to move between fields and ↑/↓ to choose a value. Enter applies the changes and Esc cancels. Changing the engine, language, or input keeps your current session intact. The `a` shortcut still toggles system audio directly.
+
+Press `m` in Config to select **Min length**. Choose Off, 10s, 30s, or 60s, or type a duration in seconds. Use `0` to turn it off. Raising the minimum requires confirmation with `y`. You can change the minimum while paused without resuming capture.
 
 **Fast preview** shows early captions while a second Apple Speech recognizer prepares the final text. **Accurate** runs only the full-context recognizer. Both modes save the same kind of finalized result.
 
-**Deepgram Nova-3** is optional. Set `DEEPGRAM_API_KEY` before launching Pear, select Deepgram under `e`, and confirm the inputs with uppercase `Y`. This streams new audio to Deepgram and may incur charges. Pear never switches to cloud recognition automatically.
+**Deepgram Nova-3** is optional. Set `DEEPGRAM_API_KEY` before launching Pear, select Deepgram under `c` → Backend, and confirm the inputs with uppercase `Y`. This streams new audio to Deepgram and may incur charges. Pear never switches to cloud recognition automatically.
 
 ## Revisit a session
 
@@ -90,7 +94,7 @@ On a completed session, `r` creates a local re-transcription. Uppercase `C` foll
 
 **Pear automatically deletes sessions without a transcript, including their audio.** A manual split keeps both recognizers running. Late speech goes to the session in which it was recorded. Pear defers deletion after a split until the capture pipelines finish, for example when you pause or quit.
 
-By default Pear keeps every session with text, regardless of duration. To discard short sessions, set `emptySessionMinDurationSeconds` in `~/Library/Application Support/Pear/settings.json` before starting Pear. A positive value deletes newly completed sessions shorter than that many seconds, **including their text and audio**. Zero disables this rule. It does not apply to interrupted sessions or previously archived recordings.
+By default Pear keeps every session with text, regardless of duration. A positive minimum deletes sessions shorter than the chosen length, **including their text and audio**. Changes take effect immediately for the current recording and future sessions. Previously closed and interrupted sessions are unaffected. Pear saves the minimum in `~/Library/Application Support/Pear/settings.json` as `emptySessionMinDurationSeconds`.
 
 In the archive, press `D` and confirm with `y` to delete a session, its transcript versions, audio, and cached mix. External copies and text already shared with agents remain outside Pear's control.
 

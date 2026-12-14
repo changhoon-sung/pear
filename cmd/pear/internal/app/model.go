@@ -100,10 +100,11 @@ type Model struct {
 
 	statusText string
 
-	store        *db.Store
-	archive      archiveView
-	enginePicker enginePicker
-	discard      discardState
+	store           *db.Store
+	archive         archiveView
+	configPicker    configPicker
+	minimumDuration *float64 // nil when connected to an older daemon
+	discard         discardState
 
 	// Only a fresh TUI launch can resume a stored pause.
 	attached bool

@@ -117,6 +117,7 @@ func (m Model) engineChanged(msg EngineResponseMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) statusReceived(r daemon.Response) (tea.Model, tea.Cmd) {
+	m.minimumDuration = r.EmptySessionMinDurationSeconds
 	m.recognitionModel = r.RecognitionModel
 	if r.LowLatencyTranscription == nil {
 		m.lowLatencySupported = false

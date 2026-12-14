@@ -21,8 +21,8 @@ func (m Model) View() string {
 	if m.archive.open {
 		return m.renderArchive()
 	}
-	if m.enginePicker.open {
-		return m.renderEnginePicker()
+	if m.configPicker.open {
+		return m.renderConfig()
 	}
 	if m.discard.target != "" {
 		return m.renderDiscard()
@@ -136,9 +136,9 @@ func (m Model) renderHeader() string {
 		if m.lowLatencyTranscription {
 			mode = " [FAST + ACCURATE]"
 		}
-		if m.modePending {
-			mode = " [Switching mode…]"
-		}
+	}
+	if m.modePending {
+		mode = " [Saving config…]"
 	}
 	suffix := audioMode + ui.DimStyle.Render(" ["+language+"]"+mode)
 	if m.width > 0 {

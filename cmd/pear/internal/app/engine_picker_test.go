@@ -16,19 +16,19 @@ func engineKey(s string) tea.KeyMsg {
 	return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)}
 }
 
-func TestLiveEnginePickerHasColumnsAndNoCloudShortcut(t *testing.T) {
+func TestConfigHasEngineColumnsAndReplacesEngineShortcut(t *testing.T) {
 	m := pickerModel()
 	m.lowLatencySupported, m.lowLatencyTranscription = true, true
-	if footer := ansi.Strip(m.renderFooter()); !strings.Contains(footer, "e Engine") || strings.Contains(footer, "Cloud") {
+	if footer := ansi.Strip(m.renderFooter()); !strings.Contains(footer, "c Config") || strings.Contains(footer, "Cloud") {
 		t.Fatal(footer)
 	}
-	next, cmd := pickerKey(m, engineKey("c"))
+	next, cmd := pickerKey(m, engineKey("e"))
 	if cmd != nil || next.View() != m.View() {
-		t.Fatal("c opened a separate cloud screen")
+		t.Fatal("e still opens the engine screen")
 	}
-	next, cmd = pickerKey(m, engineKey("e"))
+	next, cmd = pickerKey(m, engineKey("c"))
 	if cmd != nil || next.showErrorModal {
-		t.Fatal("e must open the engine picker")
+		t.Fatal("c must open Config")
 	}
 	view := ansi.Strip(next.View())
 	if strings.Contains(strings.ToLower(view), "new session") {
@@ -59,7 +59,7 @@ func TestEngineCloudRequiresConfirmation(t *testing.T) {
 	m := pickerModel()
 	m.lowLatencySupported = true
 	m.systemAudio = true
-	for _, key := range []tea.KeyMsg{engineKey("e"), {Type: tea.KeyDown}, {Type: tea.KeyEnter}} {
+	for _, key := range []tea.KeyMsg{engineKey("c"), {Type: tea.KeyDown}, {Type: tea.KeyEnter}} {
 		next, cmd := pickerKey(m, key)
 		if cmd != nil {
 			t.Fatal("sent before explicit approval")
@@ -93,7 +93,7 @@ func TestEnginePickerAppliesOneRequestAndWaitsForAcknowledgement(t *testing.T) {
 	m.entries = []TranscriptEntry{{Text: "before"}}
 	m.speakerOrder = []string{"alice"}
 	m.lowLatencySupported, m.lowLatencyTranscription, m.locale = true, true, "en-US"
-	for _, key := range []tea.KeyMsg{engineKey("e"), {Type: tea.KeyRight}, {Type: tea.KeyDown}, {Type: tea.KeyTab}, {Type: tea.KeyDown}, {Type: tea.KeyRight}, {Type: tea.KeyDown}} {
+	for _, key := range []tea.KeyMsg{engineKey("c"), {Type: tea.KeyRight}, {Type: tea.KeyDown}, {Type: tea.KeyTab}, {Type: tea.KeyDown}, {Type: tea.KeyRight}, {Type: tea.KeyDown}} {
 		next, cmd := pickerKey(m, key)
 		if cmd != nil {
 			t.Fatal("navigating changed live configuration")
@@ -123,21 +123,21 @@ func TestEnginePickerAppliesOneRequestAndWaitsForAcknowledgement(t *testing.T) {
 func TestEngineNoOpPauseAndReturnToLocal(t *testing.T) {
 	m := pickerModel()
 	m.lowLatencySupported = true
-	m, _ = pickerKey(m, engineKey("e"))
+	m, _ = pickerKey(m, engineKey("c"))
 	same, cmd := pickerKey(m, tea.KeyMsg{Type: tea.KeyEnter})
-	if cmd != nil || same.enginePicker.open {
+	if cmd != nil || same.configPicker.open {
 		t.Fatal("unchanged settings must not split a session")
 	}
 	m.engineStatus = StatusPaused
 	m, _ = pickerKey(m, tea.KeyMsg{Type: tea.KeyDown})
 	m, cmd = pickerKey(m, tea.KeyMsg{Type: tea.KeyEnter})
-	if cmd != nil || m.enginePicker.confirming || !strings.Contains(m.View(), "Paused") {
+	if cmd != nil || m.configPicker.confirming || !strings.Contains(m.View(), "Paused") {
 		t.Fatal("cannot resume implicitly")
 	}
 	m = pickerModel()
 	m.lowLatencySupported = true
 	m.recognitionModel = "nova-3"
-	m, _ = pickerKey(m, engineKey("e"))
+	m, _ = pickerKey(m, engineKey("c"))
 	m, _ = pickerKey(m, tea.KeyMsg{Type: tea.KeyUp})
 	var req daemon.Command
 	if err := json.Unmarshal(captureCommand(t, m, tea.KeyMsg{Type: tea.KeyEnter}), &req); err != nil {
@@ -150,15 +150,15 @@ func TestEngineNoOpPauseAndReturnToLocal(t *testing.T) {
 
 func TestEngineConsentDoesNotSurviveDisconnect(t *testing.T) {
 	m := pickerModel()
-	m, _ = pickerKey(m, engineKey("e"))
+	m, _ = pickerKey(m, engineKey("c"))
 	m, _ = pickerKey(m, tea.KeyMsg{Type: tea.KeyDown})
 	m, _ = pickerKey(m, tea.KeyMsg{Type: tea.KeyEnter})
 	m, cmd := pickerKey(m, engineKey("y"))
-	if cmd != nil || !m.enginePicker.confirming {
+	if cmd != nil || !m.configPicker.confirming {
 		t.Fatal("lowercase y must not authorize cloud")
 	}
 	m, _ = applyUpdate(m, DaemonEventErrorMsg{Err: net.ErrClosed})
-	if m.enginePicker.open || m.enginePicker.confirming {
+	if m.configPicker.open || m.configPicker.confirming {
 		t.Fatal("disconnect should dismiss the picker")
 	}
 }
@@ -198,8 +198,8 @@ func TestAudioShortcutSwitchesOnAcknowledgement(t *testing.T) {
 		if m.partials["microphone"] != "still speaking" || m.partials["systemAudio"] != "" {
 			t.Fatal("changing inputs should only clear the disabled source")
 		}
-		m, _ = pickerKey(m, engineKey("e"))
-		if m.enginePicker.draft.system != m.systemAudio {
+		m, _ = pickerKey(m, engineKey("c"))
+		if m.configPicker.draft.system != m.systemAudio {
 			t.Fatal("engine selection out of sync")
 		}
 	}
@@ -209,11 +209,11 @@ func TestAudioShortcutKeepsCloudConsent(t *testing.T) {
 	m := pickerModel()
 	m.recognitionModel = "nova-3"
 	prompt, cmd := pickerKey(m, engineKey("a"))
-	if cmd != nil || !prompt.enginePicker.confirming || !strings.Contains(prompt.View(), "system audio") {
+	if cmd != nil || !prompt.configPicker.confirming || !strings.Contains(prompt.View(), "system audio") {
 		t.Fatal("no explicit confirmation for added audio")
 	}
 	cancelled, cmd := pickerKey(prompt, tea.KeyMsg{Type: tea.KeyEsc})
-	if cmd != nil || cancelled.enginePicker.open || cancelled.systemAudio {
+	if cmd != nil || cancelled.configPicker.open || cancelled.systemAudio {
 		t.Fatal("cancel should leave the live input unchanged")
 	}
 	var req daemon.Command

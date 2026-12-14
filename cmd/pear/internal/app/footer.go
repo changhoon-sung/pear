@@ -24,7 +24,7 @@ func (m Model) primaryShortcuts() []shortcut {
 		if m.systemAudio {
 			input = "Mic+Sys"
 		}
-		hints = append(hints, shortcut{KeyPause, pause}, shortcut{KeyEngine, "Engine"}, shortcut{KeyAudio, input})
+		hints = append(hints, shortcut{KeyPause, pause}, shortcut{KeyConfig, "Config"}, shortcut{KeyAudio, input})
 	}
 	return append(hints, shortcut{KeyDiscard, "Discard"}, shortcut{KeyQuit, "Quit"}, shortcut{KeyHelp, "Help"})
 }
@@ -41,7 +41,7 @@ func (m Model) renderFooter() string {
 	if m.width > 0 && columns+2*(len(hints)-1) > m.width {
 		gap = " "
 		columns += len(hints) - 1
-		for _, key := range []string{"/", KeyEngine, KeyQuit, KeyPause, KeyDiscard, KeyAudio} {
+		for _, key := range []string{"/", KeyConfig, KeyQuit, KeyPause, KeyDiscard, KeyAudio} {
 			if columns <= m.width {
 				break
 			}
@@ -84,7 +84,7 @@ func (m Model) helpLines() []string {
 	hints := []shortcut{
 		{"/", "Archive"},
 		{KeyPause, pause},
-		{KeyEngine, "Engine, mode, language and input"},
+		{KeyConfig, "Config · Engine, language, input, min length"},
 		{KeyAudio, "Toggle Mic / Mic+Sys"},
 		{KeyDiscard, "Discard this session and quit"},
 		{KeyQuit, "Quit and keep this session"},

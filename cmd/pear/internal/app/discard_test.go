@@ -80,7 +80,7 @@ func TestDiscardWhilePausedAndQuitWithoutSession(t *testing.T) {
 func TestRemovedLiveKeysDoNothing(t *testing.T) {
 	m := pickerModel()
 	m.lowLatencySupported = true
-	for _, key := range []string{"P", "f", "F", "l", "A", "c"} {
+	for _, key := range []string{"P", "f", "F", "l", "A", "e"} {
 		got, cmd := pickerKey(m, engineKey(key))
 		if cmd != nil || got.View() != m.View() {
 			t.Errorf("%q still active", key)

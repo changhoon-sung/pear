@@ -48,7 +48,7 @@ func (m Model) healthPulseReceived(msg HealthPulseResponseMsg) (tea.Model, tea.C
 	if shouldRestartForHealthPulse(r, msg.AllowDaemonRestart, m.healthPulseRestartAttempts) {
 		m.healthPulseRestartAttempts++
 		m.healthPulseRetryPending = true
-		m.enginePicker = enginePicker{}
+		m.configPicker = configPicker{}
 		m.modePending = false
 		m.discard = discardState{}
 

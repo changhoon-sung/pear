@@ -16,7 +16,7 @@ const (
 	// U9 keybinds.
 	KeyPause        = "p"
 	KeyDiscard      = "d"
-	KeyEngine       = "e"
+	KeyConfig       = "c"
 	KeyAudio        = "a"
 	KeyErrorHistory = "E"
 	KeyEsc          = "esc"

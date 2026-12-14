@@ -12,7 +12,7 @@ func TestEngineFastModeSendsExplicitPreference(t *testing.T) {
 	for _, fast := range []bool{true, false} {
 		m := pickerModel()
 		m.lowLatencySupported, m.lowLatencyTranscription = true, !fast
-		m, _ = pickerKey(m, engineKey("e"))
+		m, _ = pickerKey(m, engineKey("c"))
 		m, _ = pickerKey(m, tea.KeyMsg{Type: tea.KeyTab})
 		key := tea.KeyDown
 		if fast {
@@ -33,7 +33,7 @@ func TestEngineFastModeSendsExplicitPreference(t *testing.T) {
 func TestEngineModeWaitsForConfirmation(t *testing.T) {
 	m := pickerModel()
 	m.lowLatencySupported = true
-	m, _ = pickerKey(m, engineKey("e"))
+	m, _ = pickerKey(m, engineKey("c"))
 	m, _ = pickerKey(m, tea.KeyMsg{Type: tea.KeyRight})
 	m, _ = pickerKey(m, tea.KeyMsg{Type: tea.KeyUp})
 	m, cmd := pickerKey(m, tea.KeyMsg{Type: tea.KeyEnter})
@@ -48,9 +48,9 @@ func TestEngineModeWaitsForConfirmation(t *testing.T) {
 
 func TestOldDaemonSkipsUnsupportedMode(t *testing.T) {
 	m := pickerModel()
-	m, _ = pickerKey(m, engineKey("e"))
+	m, _ = pickerKey(m, engineKey("c"))
 	m, _ = pickerKey(m, tea.KeyMsg{Type: tea.KeyRight})
-	if m.enginePicker.column != languageColumn {
+	if m.configPicker.column != languageColumn {
 		t.Fatal("unsupported mode must not be selectable")
 	}
 }

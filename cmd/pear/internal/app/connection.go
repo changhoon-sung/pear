@@ -230,7 +230,7 @@ func (m Model) disconnected(msg DaemonEventErrorMsg) (tea.Model, tea.Cmd) {
 	if !m.connected {
 		return m, nil
 	}
-	m.enginePicker = enginePicker{}
+	m.configPicker = configPicker{}
 	m.modePending = false
 	m.discard = discardState{}
 	m.healthPulseNotice = ""

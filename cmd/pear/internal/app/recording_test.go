@@ -63,7 +63,7 @@ func TestEngineCanToggleEitherAudioMode(t *testing.T) {
 	for _, enabled := range []bool{true, false} {
 		m := pickerModel()
 		m.systemAudio = enabled
-		m, _ = pickerKey(m, engineKey("e"))
+		m, _ = pickerKey(m, engineKey("c"))
 		m, _ = pickerKey(m, tea.KeyMsg{Type: tea.KeyLeft})
 		key := tea.KeyDown
 		if enabled {

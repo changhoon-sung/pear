@@ -34,8 +34,8 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.archive.job.cancel()
 		}
 	}
-	if m.enginePicker.open && msg.String() != KeyQuit && msg.String() != KeyQuitUpper && msg.String() != KeyCtrlC {
-		return m.handleEngineKey(msg)
+	if m.configPicker.open && msg.String() != KeyQuit && msg.String() != KeyQuitUpper && msg.String() != KeyCtrlC {
+		return m.handleConfigKey(msg)
 	}
 
 	if m.discard.target != "" && msg.String() != KeyCtrlC {
@@ -65,9 +65,9 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "/":
 		m.archive = archiveView{open: true, recordings: true}
 		return m.loadArchive(0)
-	case KeyEngine:
+	case KeyConfig:
 		if m.connected && m.client != nil && !m.modePending {
-			m.enginePicker = enginePicker{open: true, draft: m.currentEngine()}
+			m.openConfig(false)
 		}
 		return m, nil
 	case KeyAudio:
@@ -80,10 +80,9 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if !m.recording || m.engineStatus != StatusRecording {
 			return m, nil
 		}
-		draft := m.currentEngine()
-		draft.system = !draft.system
-		m.enginePicker = enginePicker{open: true, fromAudioKey: true, draft: draft}
-		return m.applyEngine()
+		m.openConfig(true)
+		m.configPicker.draft.system = !m.systemAudio
+		return m.applyConfig()
 	case KeyNewSession:
 		// U9: Shift+N = atomic session demarcate, never start/stop.
 		if !m.connected || m.client == nil {
