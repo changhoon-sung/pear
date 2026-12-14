@@ -1,14 +1,45 @@
 import AVFoundation
 import Foundation
 
-// MARK: - Live configuration
+private enum ConfigError: LocalizedError {
+    case invalidDuration, unavailable
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidDuration: return "Minimum length must be a nonnegative number of seconds."
+        case .unavailable: return "Cannot save recording settings."
+        }
+    }
+}
 
 extension RecordingEngine {
+    func configureMinimumDuration(_ seconds: TimeInterval) throws {
+        guard lifecycleCommandsInFlight == 0 else { throw RecordingEngineError.alreadyRecording }
+        guard seconds.isFinite && seconds >= 0 else { throw ConfigError.invalidDuration }
+        try saveMinimumDuration(seconds)
+    }
+
+    // A deletion rule must be saved successfully before it can affect capture.
+    private func saveMinimumDuration(_ seconds: TimeInterval,
+                                     updating change: (inout PearSettings) -> Void = { _ in }) throws {
+        guard let settingsStore else { throw ConfigError.unavailable }
+        var settings = try settingsStore.load()
+        settings.emptySessionMinDurationSeconds = seconds
+        change(&settings)
+        try settingsStore.save(settings)
+        emptySessionMinDurationSeconds = seconds
+    }
+
     /// Prepare replacements before detaching anything. An input-only change
     /// leaves even the microphone recognizer (including its partial) untouched.
     func reconfigure(locale requested: Locale?, device requestedDevice: String?,
-                     systemAudio: Bool, model: RecognitionModel, fast: Bool?) async throws {
+                     systemAudio: Bool, model: RecognitionModel, fast: Bool?,
+                     minimumDuration: TimeInterval? = nil) async throws {
         guard lifecycleCommandsInFlight == 0 else { throw RecordingEngineError.alreadyRecording }
+        if let minimumDuration {
+            guard minimumDuration.isFinite && minimumDuration >= 0 else { throw ConfigError.invalidDuration }
+            guard status == .recording else { throw RecordingEngineError.notRecording }
+        }
         let device = requestedDevice ?? currentDevice
         let preview = fast ?? lowLatencyTranscription
         if currentSession == nil && (status == .idle || status == .unsupported || status == .error) {
@@ -35,7 +66,10 @@ extension RecordingEngine {
         let changeRecognition = languageChanged || model != recognitionModel || preview != lowLatencyTranscription
         let changeMic = device != currentDevice
         let changeSystem = systemAudio != isSystemAudioEnabled
-        guard changeRecognition || changeMic || changeSystem else { return }
+        guard changeRecognition || changeMic || changeSystem else {
+            if let minimumDuration { try saveMinimumDuration(minimumDuration) }
+            return
+        }
 
         func checkSession() throws {
             guard lifecycleGeneration == generation, status == .recording, currentSession?.id == session.id,
@@ -94,6 +128,21 @@ extension RecordingEngine {
             if changeSystem || nextSystem != nil { switchingSources.insert(.systemAudio) }
             if languageChanged {
                 try await repository.updateSessionLocale(session.id, locale: locale)
+            }
+            if let minimumDuration {
+                do {
+                    try saveMinimumDuration(minimumDuration) { settings in
+                        settings.lastLocale = locale.identifier(.bcp47)
+                        settings.lowLatencyTranscription = preview
+                        settings.lastDevice = device
+                        settings.lastSystemAudioEnabled = systemAudio
+                    }
+                } catch {
+                    if languageChanged {
+                        try await repository.updateSessionLocale(session.id, locale: currentLocale)
+                    }
+                    throw error
+                }
             }
         } catch {
             await newMic?.stop()
@@ -180,7 +229,9 @@ extension RecordingEngine {
         } else if changeSystem && newSystem == nil {
             await parkSystemPipelineUntilDisplay(reason: "reconfigure:noDisplaysAvailable")
         }
-        await persistLastKnownAudioConfig(device: device, systemAudio: systemAudio)
+        if minimumDuration == nil {
+            await persistLastKnownAudioConfig(device: device, systemAudio: systemAudio)
+        }
     }
 
     func waitForSwitch() async {

@@ -8,14 +8,15 @@ package daemon
 // when adding fields here, add them on the Swift side too. Field names
 // must match the JSON keys exactly.
 type Command struct {
-	SessionID               string   `json:"sessionId,omitempty"`
-	RecognitionModel        string   `json:"recognitionModel,omitempty"`
-	LowLatencyTranscription *bool    `json:"lowLatencyTranscription,omitempty"`
-	Cmd                     string   `json:"cmd"`
-	Locale                  string   `json:"locale,omitempty"`
-	Device                  string   `json:"device,omitempty"`
-	SystemAudio             *bool    `json:"systemAudio,omitempty"`
-	Events                  []string `json:"events,omitempty"`
+	EmptySessionMinDurationSeconds *float64 `json:"emptySessionMinDurationSeconds,omitempty"`
+	SessionID                      string   `json:"sessionId,omitempty"`
+	RecognitionModel               string   `json:"recognitionModel,omitempty"`
+	LowLatencyTranscription        *bool    `json:"lowLatencyTranscription,omitempty"`
+	Cmd                            string   `json:"cmd"`
+	Locale                         string   `json:"locale,omitempty"`
+	Device                         string   `json:"device,omitempty"`
+	SystemAudio                    *bool    `json:"systemAudio,omitempty"`
+	Events                         []string `json:"events,omitempty"`
 
 	// Send true so older daemons also pause until explicitly resumed.
 	Indefinite *bool `json:"indefinite,omitempty"`
@@ -23,18 +24,19 @@ type Command struct {
 
 // Response is returned by the daemon after processing a command.
 type Response struct {
-	RecognitionModel        string   `json:"recognitionModel,omitempty"`
-	LowLatencyTranscription *bool    `json:"lowLatencyTranscription,omitempty"`
-	Locale                  string   `json:"locale,omitempty"`
-	OK                      bool     `json:"ok"`
-	SessionID               string   `json:"sessionId,omitempty"`
-	Recording               *bool    `json:"recording,omitempty"`
-	Segments                *int     `json:"segments,omitempty"`
-	Devices                 []string `json:"devices,omitempty"`
-	Error                   string   `json:"error,omitempty"`
-	Status                  string   `json:"status,omitempty"`
-	Device                  string   `json:"device,omitempty"`
-	SystemAudio             *bool    `json:"systemAudio,omitempty"`
+	EmptySessionMinDurationSeconds *float64 `json:"emptySessionMinDurationSeconds,omitempty"`
+	RecognitionModel               string   `json:"recognitionModel,omitempty"`
+	LowLatencyTranscription        *bool    `json:"lowLatencyTranscription,omitempty"`
+	Locale                         string   `json:"locale,omitempty"`
+	OK                             bool     `json:"ok"`
+	SessionID                      string   `json:"sessionId,omitempty"`
+	Recording                      *bool    `json:"recording,omitempty"`
+	Segments                       *int     `json:"segments,omitempty"`
+	Devices                        []string `json:"devices,omitempty"`
+	Error                          string   `json:"error,omitempty"`
+	Status                         string   `json:"status,omitempty"`
+	Device                         string   `json:"device,omitempty"`
+	SystemAudio                    *bool    `json:"systemAudio,omitempty"`
 
 	// Paused is true when the engine is currently in `.paused` state.
 	// Surfaced on `status` and `pause` / `resume` responses so a

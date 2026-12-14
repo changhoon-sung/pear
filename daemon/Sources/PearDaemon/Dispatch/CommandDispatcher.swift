@@ -135,6 +135,19 @@ public actor CommandDispatcher {
 
     /// Live changes keep the active recording and its session identity.
     private func handleReconfigure(_ command: DaemonCommand) async -> DaemonResponse {
+        // A duration-only edit must never start, resume, or switch recognition.
+        if let seconds = command.emptySessionMinDurationSeconds {
+            if command.systemAudio == nil && command.locale == nil && command.device == nil
+                && command.lowLatencyTranscription == nil && command.recognitionModel == nil {
+                do {
+                    try await engine.configureMinimumDuration(seconds)
+                    return await handleStatus()
+                } catch { return .failure(error.localizedDescription) }
+            }
+            guard await engine.status == .recording else {
+                return .failure("Resume before changing the engine.")
+            }
+        }
         guard let newSystemAudio = command.systemAudio else {
             return DaemonResponse.failure(
                 "reconfigure requires a systemAudio flag"
@@ -162,7 +175,7 @@ public actor CommandDispatcher {
             try await engine.reconfigure(
                 locale: command.locale.map { Locale(identifier: $0) },
                 device: command.device, systemAudio: newSystemAudio, model: selected,
-                fast: command.lowLatencyTranscription
+                fast: command.lowLatencyTranscription, minimumDuration: command.emptySessionMinDurationSeconds
             )
             return await handleStatus()
         } catch {
@@ -190,6 +203,7 @@ public actor CommandDispatcher {
             pausedIndefinitely: status == .paused,
             locale: locale.identifier(.bcp47),
             recognitionModel: await engine.recognitionModel.rawValue,
+            emptySessionMinDurationSeconds: await engine.emptySessionMinDurationSeconds,
             lowLatencyTranscription: await engine.lowLatencyTranscription,
             healthPulseAutomatic: healthPulseAutomaticEnabled
         )

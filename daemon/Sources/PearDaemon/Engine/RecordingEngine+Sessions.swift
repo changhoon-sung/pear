@@ -4,6 +4,7 @@ import Foundation
 struct SessionBoundary {
     let previousSession: UUID
     let time: Date
+    let minimumDuration: TimeInterval
 }
 
 extension RecordingEngine {
@@ -262,7 +263,10 @@ extension RecordingEngine {
         )
 
         let hasFinals = segmentCount > 0
-        sessionBoundaries.append(SessionBoundary(previousSession: closing.id, time: demarcateAt))
+        // Cleanup runs after the inputs drain. Freeze the policy at the split
+        // so a later change cannot delete a recording already in the archive.
+        sessionBoundaries.append(SessionBoundary(previousSession: closing.id, time: demarcateAt,
+                                                 minimumDuration: emptySessionMinDurationSeconds))
         segmentCount = 0
 
         // Cancel any pending heal-marker — a demarcate is a clean session
@@ -304,7 +308,7 @@ extension RecordingEngine {
         let completed = sessionBoundaries
         sessionBoundaries.removeAll()
         for boundary in completed {
-            await dedupAndMaybePrune(sessionId: boundary.previousSession)
+            await dedupAndMaybePrune(sessionId: boundary.previousSession, minimumDuration: boundary.minimumDuration)
         }
     }
 

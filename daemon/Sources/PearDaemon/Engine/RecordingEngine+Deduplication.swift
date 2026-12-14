@@ -80,7 +80,8 @@ extension RecordingEngine {
     /// prune, possibly against a deleted session. Cancelling here is the
     /// cleanest way to avoid that wasted pass and the matching FK-check
     /// inside the dedup repo calls.
-    func dedupAndMaybePrune(sessionId: UUID) async {
+    func dedupAndMaybePrune(sessionId: UUID, minimumDuration: TimeInterval? = nil) async {
+        let minimum = minimumDuration ?? emptySessionMinDurationSeconds
         // 1. Cancel any in-flight debounced trigger for this session.
         pendingDedupTriggers[sessionId]?.cancel()
         pendingDedupTriggers[sessionId] = nil
@@ -106,7 +107,7 @@ extension RecordingEngine {
         // A bulk maintenance pass must never apply it to historical recordings.
         if let archive {
             do {
-                if try await archive.removeShortSession(sessionId, minimum: emptySessionMinDurationSeconds) {
+                if try await archive.removeShortSession(sessionId, minimum: minimum) {
                     return
                 }
             } catch {
@@ -121,7 +122,7 @@ extension RecordingEngine {
         // The "non_dup_count == 0" criterion would otherwise still trigger
         // even with `minChars: 0` because zero-segment sessions are always
         // empty by count.
-        guard emptySessionMinChars > 0 || emptySessionMinDurationSeconds > 0 else {
+        guard emptySessionMinChars > 0 || minimum > 0 else {
             return
         }
 
@@ -130,7 +131,7 @@ extension RecordingEngine {
             _ = try await repository.maybeDeleteIfEmpty(
                 sessionId: sessionId,
                 minChars: emptySessionMinChars,
-                minDurationSeconds: emptySessionMinDurationSeconds
+                minDurationSeconds: minimum
             )
         } catch {
             await emit(.error(

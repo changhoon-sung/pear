@@ -4,6 +4,7 @@ import Foundation
 public struct DaemonCommand: Codable, Sendable {
     public let recognitionModel: String?
     public let lowLatencyTranscription: Bool?
+    public let emptySessionMinDurationSeconds: Double?
     public let cmd: String
     public let sessionId: String?
     public let locale: String?
@@ -19,9 +20,11 @@ public struct DaemonCommand: Codable, Sendable {
         systemAudio: Bool? = nil,
         events: [String]? = nil,
         recognitionModel: String? = nil,
+        emptySessionMinDurationSeconds: Double? = nil,
         lowLatencyTranscription: Bool? = nil
     ) {
         self.recognitionModel = recognitionModel
+        self.emptySessionMinDurationSeconds = emptySessionMinDurationSeconds
         self.lowLatencyTranscription = lowLatencyTranscription
         self.cmd = cmd
         self.sessionId = sessionId
@@ -36,6 +39,7 @@ public struct DaemonCommand: Codable, Sendable {
 public struct DaemonResponse: Codable, Sendable {
     public var recognitionModel: String?
     public var lowLatencyTranscription: Bool?
+    public var emptySessionMinDurationSeconds: Double?
     public var locale: String?
     public var ok: Bool
     public var sessionId: String?
@@ -83,6 +87,7 @@ public struct DaemonResponse: Codable, Sendable {
         pausedIndefinitely: Bool? = nil,
         locale: String? = nil,
         recognitionModel: String? = nil,
+        emptySessionMinDurationSeconds: Double? = nil,
         lowLatencyTranscription: Bool? = nil,
         healthPulseOk: Bool? = nil,
         healthPulseTrigger: String? = nil,
@@ -95,6 +100,7 @@ public struct DaemonResponse: Codable, Sendable {
     ) {
         self.locale = locale
         self.recognitionModel = recognitionModel
+        self.emptySessionMinDurationSeconds = emptySessionMinDurationSeconds
         self.lowLatencyTranscription = lowLatencyTranscription
         self.ok = ok
         self.sessionId = sessionId

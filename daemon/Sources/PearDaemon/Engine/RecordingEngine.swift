@@ -75,7 +75,7 @@ public actor RecordingEngine {
 
     // The archive honors an explicit minimum duration, never a text length limit.
     let emptySessionMinChars: Int
-    let emptySessionMinDurationSeconds: Double
+    var emptySessionMinDurationSeconds: Double
 
     // MARK: - Audio capture
     let archive: AudioArchive?
