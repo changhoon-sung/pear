@@ -16,6 +16,8 @@ From the project root, run `make install` to install `pear` and `pear-daemon` in
 
 **Opening Pear starts recording**, even if you paused before quitting. If a recording is already running, Pear joins it. Allow microphone access when macOS asks. To capture the other side of a call, press `a` and allow Screen & System Audio Recording.
 
+Pear does not start at login. Press `p` to pause until you press it again or launch a new terminal session with `pear`. Sleep, wake, and reconnecting in the same terminal preserve a pause.
+
 Apple Speech runs on your Mac. The first run may download speech models. Once installed, they work offline.
 
 ## Connect an agent

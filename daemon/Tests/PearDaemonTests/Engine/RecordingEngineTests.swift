@@ -471,29 +471,6 @@ struct AudioBacklogSheddingTests {
         #expect(try await repo.segments(for: session.id).count == 12)
         await engine.stop()
     }
-
-    // #113 review fix: `reArmIdleOnWake` defaults to `false`. A plain
-    // `stop()` and a privacy-motivated `stop()` are the same wire
-    // command, so silently resuming capture on the next wake must be an
-    // opt-in, not the out-of-the-box behavior.
-    @Test func reArmIdleOnWakeDefaultsToFalse() async throws {
-        #expect(PearSettings().reArmIdleOnWake == false)
-    }
-
-    @Test func reArmIdleOnWakeMissingFromAnOlderSettingsFileDefaultsToFalse() async throws {
-        // A settings.json written before #111/#113 shipped has no
-        // `reArmIdleOnWake` key at all. Decoding it must not silently
-        // opt an existing install into wake-triggered auto-resume.
-        let json = """
-        {"summarizationProvider":"local","anthropicModel":"m","lastSystemAudioEnabled":false,
-         "healGapSeconds":30,"dedupOverlapSeconds":3,"dedupScoreThreshold":0.92,
-         "dedupMicPeakThresholdDb":-25,"dedupTriggerDebounceSeconds":5,
-         "emptySessionMinChars":20,"emptySessionMinDurationSeconds":3,
-         "topicExtractionMinSegments":3}
-        """
-        let decoded = try JSONDecoder().decode(PearSettings.self, from: Data(json.utf8))
-        #expect(decoded.reArmIdleOnWake == false, "wake auto-resume must be opt-in")
-    }
 }
 
 extension RecordingEngineTests {
@@ -502,7 +479,7 @@ extension RecordingEngineTests {
         let (engine, repo, _, _, factory, _) = await makeEngine()
         let session = try await engine.start()
         factory.micHandle.finalOnStop = RecognizerResult(text: "last words", isFinal: true)
-        if pause { try await engine.pause(autoResumeSeconds: nil) } else { await engine.stop() }
+        if pause { try await engine.pause() } else { await engine.stop() }
         let segments = try await repo.segments(for: session.id)
         #expect(segments.map(\.text) == ["last words"])
         await engine.stop()

@@ -309,7 +309,7 @@ struct ErrorRecoveryTests {
         try await surrenderViaU5(h)
         let baseline = h.audioFactory.micCreateCount
 
-        try await h.engine.pause(autoResumeSeconds: nil)
+        try await h.engine.pause()
 
         #expect(await h.engine.status == .paused)
         #expect(h.sleeper.pendingCount == 0)
@@ -501,7 +501,7 @@ struct ErrorRecoveryTests {
         try await parkAttemptMidBringUp(h, gate: gate)
 
         let engine = h.engine
-        let pauseTask = Task { try await engine.pause(autoResumeSeconds: nil) }
+        let pauseTask = Task { try await engine.pause() }
         #expect(await waitFor { gate.sawCancellation }, "pause must cancel and wait for the attempt")
         gate.open()
         try await pauseTask.value
@@ -685,7 +685,7 @@ struct ErrorRecoveryTests {
     @Test("A device change while pause() waits on the loop cannot record after the pause")
     func deviceChangeDuringPauseDrain() async throws {
         let h = await makeEngine(interval: .seconds(60), heal: 30)
-        let anchor = try await raceDeviceChangeAgainst(h) { try? await $0.pause(autoResumeSeconds: nil) }
+        let anchor = try await raceDeviceChangeAgainst(h) { try? await $0.pause() }
 
         #expect(await h.engine.status == .paused)
         #expect(h.audioFactory.liveMicSources == 0)
@@ -731,7 +731,7 @@ struct ErrorRecoveryTests {
         let baseline = h.audioFactory.micCreateCount
 
         let engine = h.engine
-        let pauseDone = launch { try? await engine.pause(autoResumeSeconds: nil) }
+        let pauseDone = launch { try? await engine.pause() }
         #expect(await waitFor { stopGate.arrivals == 1 }, "precondition: pause is parked in its teardown")
         #expect(await h.engine.status == .error, "precondition: .paused is not set yet")
 
@@ -873,7 +873,7 @@ struct ErrorRecoveryTests {
         #expect(await waitFor { stopGate.arrivals == 1 }, "precondition: the attempt is parked in its teardown")
 
         let baseline = h.audioFactory.micCreateCount
-        let pauseDone = launch { try? await engine.pause(autoResumeSeconds: nil) }
+        let pauseDone = launch { try? await engine.pause() }
         #expect(await waitFor { stopGate.sawCancellation }, "precondition: pause cancelled the attempt and waits for it")
 
         stopGate.open()

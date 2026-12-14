@@ -29,8 +29,8 @@ explicitly via `PRAGMA journal_mode = WAL` in `DatabaseConfiguration.prepareData
 | status                    | TEXT    | NO       | 'active'| "active", "completed", "interrupted"                                   |
 | createdAt                 | REAL    | NO       |         | Unix timestamp                                                         |
 | last_deduped_segment_seq  | INTEGER | NO       | 0       | Cursor advanced by `DedupCoordinator` (U11). Highest mic-seg seq evaluated. |
-| pause_expires_at          | REAL    | YES      | NULL    | Wall-clock expiry of a timed pause; NULL when not paused or paused indefinitely. |
-| paused_indefinitely       | INTEGER | NO       | 0       | `1` = pause has no auto-resume (privacy-critical disambiguator); `0` = either not paused or auto-resume governed by `pause_expires_at`. |
+| pause_expires_at          | REAL    | YES      | NULL    | Legacy pause marker. Any value keeps capture paused until explicit resume. |
+| paused_indefinitely       | INTEGER | NO       | 0       | Set to 1 on pause and cleared on explicit resume. |
 
 ### recording_pause
 

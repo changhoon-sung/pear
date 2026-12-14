@@ -26,6 +26,18 @@ struct CommandDispatcherTests {
         return (dispatcher, engine, broadcaster)
     }
 
+    @Test @MainActor func oldClientsCannotScheduleResume() async throws {
+        let (dispatcher, engine, _) = makeDispatcher()
+        let client = MockClientConnection()
+        try await engine.start()
+        let payload = Data(#"{"cmd":"pause","autoResumeSeconds":0.01,"indefinite":false}"#.utf8)
+        await dispatcher.handle(try JSONDecoder().decode(DaemonCommand.self, from: payload), from: client)
+        #expect(await client.sentResponses.first?.pausedIndefinitely == true)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(await engine.status == .paused)
+        await engine.stop()
+    }
+
     @Test @MainActor func startCommandStartsEngine() async throws {
         let (dispatcher, engine, _) = makeDispatcher()
         let client = MockClientConnection()
@@ -412,7 +424,7 @@ struct CommandDispatcherTests {
         let (dispatcher, engine, _) = makeDispatcher()
         _ = try await engine.start(locale: Locale(identifier: "en-US"))
         let client = MockClientConnection()
-        await dispatcher.handle(DaemonCommand(cmd: "pause", indefinite: true), from: client)
+        await dispatcher.handle(DaemonCommand(cmd: "pause"), from: client)
         await client.reset()
         await dispatcher.handle(DaemonCommand(cmd: "reconfigure", locale: "ko-KR", systemAudio: false), from: client)
         #expect(await client.sentResponses.first?.ok == false)
@@ -447,7 +459,7 @@ struct CommandDispatcherTests {
         let (dispatcher, engine, _) = makeDispatcher()
         let client = MockClientConnection()
         _ = try await engine.start()
-        await dispatcher.handle(DaemonCommand(cmd: "pause", indefinite: true), from: client)
+        await dispatcher.handle(DaemonCommand(cmd: "pause"), from: client)
         await client.reset()
         await dispatcher.handle(DaemonCommand(cmd: "reconfigure", systemAudio: false, lowLatencyTranscription: true), from: client)
         #expect(await client.sentResponses.first?.ok == true)
@@ -529,7 +541,7 @@ extension CommandDispatcherTests {
         #expect(await engine.recognitionModel == .nova3)
         #expect(local.micHandle.stopCalled)
         #expect(await engine.currentSession?.id == original.id)
-        try await engine.pause(autoResumeSeconds: nil)
+        try await engine.pause()
         #expect(cloud.micHandle.stopCalled)
         #expect(await engine.recognitionModel == .local)
         try await engine.resume()

@@ -123,37 +123,6 @@ public actor RecordingEngine {
     /// `PearSettings.healGapSeconds` at construction time.
     private let healThresholdSeconds: Int
 
-    /// #111 — whether a wake re-applies the always-on arm rule when the
-    /// engine is sitting in `.idle`. `.idle` is reachable only from
-    /// `stop()`, which any client can send, and nothing else ever leaves
-    /// it; without this the daemon stays dark for the life of the
-    /// process.
-    ///
-    /// #113 review fix — defaults to `false`. An explicit `stop()` is
-    /// the same wire command whether it came from a script that forgot
-    /// to restart the daemon or from a user/MCP caller deliberately
-    /// ending capture for privacy. Nothing at this layer can tell those
-    /// apart, and silently resuming on the next wake is the wrong
-    /// default when one of those callers meant it — recording without
-    /// consent after an explicit stop is a privacy regression, not a
-    /// convenience. Operators who want the old self-healing behavior
-    /// (and accept that a privacy-motivated `stop` will also be
-    /// re-armed) can opt in with `true`.
-    private let reArmIdleOnWake: Bool
-
-    /// #113 review fix — true only when the most recent transition into
-    /// `.error` was caused by `reArmIdleAfterWake()`'s own `start()` call
-    /// failing (reset to `false` on every OTHER entry into `.error`, see
-    /// `setStatus`). `handleSystemDidWake()` normally only retries from
-    /// `.idle`; a failed re-arm attempt lands in `.error` instead, which
-    /// fell outside that check and silently stopped retrying on every
-    /// later wake despite this file's own comment promising "the next
-    /// wake tries again." This flag is what actually keeps that promise,
-    /// without turning wake into a retry point for `.error` states that
-    /// are supposed to require manual resolution (e.g. a revoked
-    /// permission's `recoveryExhausted`).
-    private var wakeRearmFailed = false
-
     /// Lists the machine's input devices for `availableDevices()` (#104).
     /// Injected because Core Audio enumeration needs real hardware.
     private let deviceEnumerator: any AudioInputDeviceEnumerating
@@ -389,22 +358,8 @@ public actor RecordingEngine {
 
     // MARK: - U10 pause / demarcate state
 
-    /// Wall-clock auto-resume timer. Armed during `pause(autoResumeSeconds:)`
-    /// when a non-nil interval was supplied. Fires `resume()` at the
-    /// absolute deadline; survives system sleep via `DispatchWallTime`.
-    private let pauseTimer: PauseTimer
-
-    /// The session row used as the pause anchor. `pause` writes
-    /// `pause_expires_at` and `paused_indefinitely` onto this row before
-    /// closing it; `resume` (manual or timer-fired) clears them on the
-    /// same row. `nil` outside the paused state.
+    /// The persisted pause anchor, cleared on explicit resume.
     private(set) var pausedSessionId: UUID?
-
-    /// Cached pause-state copy on the engine — readable by the dispatcher
-    /// without round-tripping the DB. Mirrors what was last persisted via
-    /// `setPauseState`. Cleared on resume.
-    private var pauseExpiresAt: Date?
-    private var isPauseIndefinite: Bool = false
 
     /// True while `pause()` / `resume()` is mid-flight, OR the engine has
     /// settled into `.paused`. The pause-resume gate uses this to reject
@@ -556,8 +511,6 @@ public actor RecordingEngine {
         emptySessionMinDurationSeconds: Double = 0,
         archive: AudioArchive? = nil,
         onSessionClosed: @escaping @Sendable (UUID, Bool) -> Void = { _, _ in },
-        reArmIdleOnWake: Bool = false,
-        pauseTimer: PauseTimer? = nil,
         transcriptionGate: TranscriptionModelGate = ReadyTranscriptionModelGate(),
         micDiarizer: (any DiarizationService)? = nil,
         sysDiarizer: (any DiarizationService)? = nil,
@@ -593,11 +546,9 @@ public actor RecordingEngine {
         self.emptySessionMinDurationSeconds = archive == nil ? emptySessionMinDurationSeconds : 0
         self.archive = archive
         self.onSessionClosed = onSessionClosed
-        self.pauseTimer = pauseTimer ?? PauseTimer()
         self.deviceEnumerator = deviceEnumerator
         self.errorRecoveryInterval = errorRecoveryInterval
         self.errorRecoverySleep = errorRecoverySleep
-        self.reArmIdleOnWake = reArmIdleOnWake
         // The watchdog counts level-throttle ticks, so convert the
         // caller's duration into ticks at the throttle's fixed rate.
         let warnSeconds = Double(micSilenceWarnAfter.components.seconds)
@@ -980,26 +931,13 @@ public actor RecordingEngine {
             return nil
 
         case .active(let mostRecent):
-            // U10: restore the paused engine state from the persisted
-            // DB row. Re-arms the wall-clock timer for the remaining
-            // window (timed pauses) or stays paused indefinitely. The
-            // privacy invariant: we do NOT bring up pipelines.
-            await emit(.error(
-                "Daemon-start: pause is still active (paused_indefinitely=\(mostRecent.pausedIndefinitely)" +
-                ", pause_expires_at=\(mostRecent.pauseExpiresAt.map { String($0.timeIntervalSince1970) } ?? "nil"))" +
-                " — restoring paused engine state",
-                isTransient: false
-            ))
+            await emit(.error("Daemon-start: pause is still active", isTransient: false))
             // Pre-populate locale + last-known device so a future
             // resume bringup uses the same configuration.
             currentLocale = mostRecent.locale
             lastUsedDevice = device
             lastUsedSystemAudio = systemAudio
-            await restorePausedState(
-                sessionId: mostRecent.id,
-                expiresAt: mostRecent.pauseExpiresAt,
-                indefinite: mostRecent.pausedIndefinitely
-            )
+            await enterPause(sessionId: mostRecent.id)
             return nil
 
         case .inactive:
@@ -1099,14 +1037,8 @@ public actor RecordingEngine {
             || status == .error else { return nil }
         lifecycleGeneration += 1
 
-        // U10: if we were paused, cancel the auto-resume timer and clear
-        // pause-state markers. The DB anchor is left as-is (the user can
-        // restart manually and the next daemon-start sees the row state).
         if status == .paused {
-            pauseTimer.cancel()
             pausedSessionId = nil
-            pauseExpiresAt = nil
-            isPauseIndefinite = false
             await setStatus(.idle)
             return nil
         }
@@ -1185,9 +1117,6 @@ public actor RecordingEngine {
         pendingDedupTriggers.removeAll()
         currentMicSegmentPeak = 0
 
-        // U10: clear demarcate routing on full stop. The pause timer
-        // does not need explicit cancellation here — if a pause was
-        // active we'd have hit the `.paused` early return above.
         pendingDemarcate = false
         clearDemarcationRouting()
 
@@ -1293,15 +1222,6 @@ public actor RecordingEngine {
             if newStatus == .recording || newStatus == .idle || newStatus == .paused {
                 errorEnteredAt = nil
             }
-        }
-        // #113 review fix: any entry into `.error` clears the wake-retry
-        // flag by default. `reArmIdleAfterWake()`'s own catch block sets
-        // it back to `true` immediately after this call returns when
-        // IT was the cause, so the flag ends up `true` only for that one
-        // cause and `false` for every other path into `.error` (revoked
-        // permission, failed session creation outside a re-arm, etc).
-        if newStatus == .error {
-            wakeRearmFailed = false
         }
         // U6: power assertion lifecycle. Take on entry into `.recording`,
         // release on every transition OUT of `.recording`. Idempotent in
@@ -2791,17 +2711,13 @@ public actor RecordingEngine {
     private enum PauseAnchorState {
         /// The user is paused and capture must not resume on its own.
         case active(Session)
-        /// No pause in force (no anchor, or a timed one that has expired).
+        /// No persisted pause.
         case inactive
         /// The anchor could not be read, so we cannot prove the user is
         /// not paused. Callers must treat this as "stay stopped."
         case unverifiable(Error)
     }
 
-    /// Read the pause anchor. Shared by the daemon-start auto-start path
-    /// and the #111 wake re-arm so the two cannot drift apart — they are
-    /// the same question ("may this daemon begin capturing on its own?")
-    /// asked at two different moments.
     private func pauseAnchorState() async -> PauseAnchorState {
         let mostRecent: Session?
         do {
@@ -2810,85 +2726,9 @@ public actor RecordingEngine {
             return .unverifiable(error)
         }
         guard let mostRecent else { return .inactive }
-        let now = nowProvider()
-        let stillActive = mostRecent.pausedIndefinitely
-            || (mostRecent.pauseExpiresAt.map { $0 > now } ?? false)
+        // Treat even an expired legacy timer as paused until explicitly resumed.
+        let stillActive = mostRecent.pausedIndefinitely || mostRecent.pauseExpiresAt != nil
         return stillActive ? .active(mostRecent) : .inactive
-    }
-
-    /// #111 — re-apply the always-on arm rule after a wake that found the
-    /// engine `.idle`.
-    ///
-    /// This is deliberately the *same* rule as daemon start rather than an
-    /// unconditional `start()`: the pause anchor is the privacy invariant
-    /// and it has to be honoured identically at both moments. A failure
-    /// here is not fatal; the engine stays where it is and the next wake
-    /// tries again.
-    private func reArmIdleAfterWake() async {
-        guard reArmIdleOnWake else { return }
-
-        switch await pauseAnchorState() {
-        case .active:
-            // The user paused. `stop()` cleared the in-memory markers but
-            // not the row, and the row is what counts. Staying idle here is
-            // the whole reason this path reads the DB instead of trusting
-            // engine state.
-            return
-
-        case .unverifiable(let error):
-            // Same posture as daemon start: unreadable is not permission.
-            // Carries the `pause_state_unverifiable` token so the existing
-            // U9/U10 health-warning surfaces match on it unchanged.
-            await emit(.error(
-                "pause_state_unverifiable: failed to read pause columns on wake" +
-                " (\(error.localizedDescription)). Capture stays stopped;" +
-                " explicit start required.",
-                isTransient: false
-            ))
-            return
-
-        case .inactive:
-            break
-        }
-
-        await emit(.recovering(reason: "wake:rearm-from-idle"))
-
-        // #113 review fix: the anchor read and the emit above both
-        // suspend, and the actor can run another sleep (or a client
-        // command) meanwhile. `handleSystemDidWake` cleared `gapStartedAt`
-        // before calling here, so a non-nil value means the system has
-        // gone back to sleep since this wake; starting now would bring
-        // capture up, and take the power assertion, after that sleep's
-        // teardown. The next wake re-runs this rule.
-        guard gapStartedAt == nil,
-              status == .idle || (status == .error && wakeRearmFailed) else {
-            return
-        }
-
-        do {
-            try await start(
-                locale: currentLocale,
-                device: lastUsedDevice,
-                systemAudio: lastUsedSystemAudio
-            )
-        } catch {
-            // `start()` has already set `.error` (or `.unsupported`) and
-            // emitted its own detail. Report the re-arm attempt as
-            // transient — the next wake retries, and on `.unsupported` the
-            // status itself is the durable signal.
-            await emit(.error(
-                "Re-arm after wake failed: \(error.localizedDescription)",
-                isTransient: true
-            ))
-            // #113 review fix: `setStatus(.error)` (called inside the
-            // failed `start()`) already reset this to `false`. Set it
-            // back to `true` here, after the fact, so `handleSystemDidWake`
-            // knows THIS `.error` came from a re-arm attempt and retries
-            // on the next wake instead of going dark.
-            if status == .error {
-                wakeRearmFailed = true
-            }
-        }
     }
 
     // MARK: - U6 Sleep/Wake Handlers
@@ -2912,9 +2752,6 @@ public actor RecordingEngine {
         lifecycleCommandsInFlight += 1
         defer { lifecycleCommandsInFlight -= 1 }
 
-        // U10: while paused, no audio is being captured and no power
-        // assertion is held. Nothing to drain. The pause timer keeps
-        // running through sleep (DispatchWallTime-based).
         if status == .paused {
             return
         }
@@ -2981,37 +2818,8 @@ public actor RecordingEngine {
         }
         gapStartedAt = nil
 
-        // U10: while paused, wake is a no-op. The pause timer is wall-
-        // clock based (DispatchWallTime) and continues to advance during
-        // sleep, so it fires on its own when the deadline lands. We do
-        // NOT bring up pipelines while paused — the privacy invariant.
-        if status == .paused {
-            return
-        }
-
-        // #111: `.idle` is reachable only from `stop()`, and nothing else
-        // ever leaves it — the `guard let session` below is exactly where an
-        // idle engine used to end its wake, because `stop()` nils
-        // `currentSession`. Under always-on (#32) a `stop` from any client
-        // would therefore disable capture for the life of the daemon
-        // process. A wake re-applies the same arm rule the daemon-start path
-        // runs. Checked before the session guard because an idle engine has
-        // no session by construction.
-        // #113 review fix: also retry from `.error` when THIS is a
-        // failed re-arm attempt's own error (`wakeRearmFailed`), not just
-        // from `.idle`. Without the second half of this condition, a
-        // re-arm that itself threw (e.g. a transient permission or
-        // session-creation failure right after wake) parked the engine
-        // in `.error` — which this check didn't cover — and every later
-        // wake silently gave up instead of retrying, contradicting
-        // `reArmIdleAfterWake`'s own "next wake tries again" comment.
-        // `.error` states from other causes (revoked permission, etc.)
-        // leave `wakeRearmFailed == false` and are correctly excluded.
-        if status == .idle || (status == .error && wakeRearmFailed) {
-            await reArmIdleAfterWake()
-            scheduleWakeHealthPulseIfRecording()
-            return
-        }
+        // Wake may restore an interrupted recording, never start a stopped one.
+        guard status != .paused && status != .idle else { return }
 
         guard let session = currentSession else {
             // No session to rebuild around. A surrender into `.error`
@@ -3571,11 +3379,7 @@ public actor RecordingEngine {
     /// paused state (R-F privacy invariant).
     ///
     /// While paused: NO audio capture, NO recognizer, NO power assertion.
-    ///
-    /// - Parameter autoResumeSeconds: If non-nil, arm a wall-clock timer
-    ///   to fire `resume()` after this many seconds. The timer survives
-    ///   sleep (`DispatchWallTime`). `nil` → indefinite pause, no timer.
-    public func pause(autoResumeSeconds: TimeInterval?) async throws {
+    public func pause() async throws {
         await waitForSwitch()
         lifecycleCommandsInFlight += 1
         defer { lifecycleCommandsInFlight -= 1 }
@@ -3646,28 +3450,12 @@ public actor RecordingEngine {
         for (_, task) in pendingDedupTriggers { task.cancel() }
         pendingDedupTriggers.removeAll()
 
-        // Compute pause state from caller arguments.
-        let now = nowProvider()
-        let expiresAt: Date?
-        let indefinite: Bool
-        if let secs = autoResumeSeconds {
-            expiresAt = now.addingTimeInterval(secs)
-            indefinite = false
-        } else {
-            expiresAt = nil
-            indefinite = true
-        }
-
         // Persist pause state on the just-closed session (the canonical
         // anchor — `mostRecentlyModifiedSession()` will return this row
         // on daemon-start).
         if let id = closingSessionId {
             do {
-                try await repository.setPauseState(
-                    sessionId: id,
-                    expiresAt: expiresAt,
-                    indefinite: indefinite
-                )
+                try await repository.setPauseState(sessionId: id)
             } catch {
                 // Persistence failed. Surface non-transient — the user's
                 // pause intent could not be persisted, so a daemon restart
@@ -3688,32 +3476,16 @@ public actor RecordingEngine {
         }
 
         // In-memory pause state.
-        pausedSessionId = closingSessionId
-        pauseExpiresAt = expiresAt
-        isPauseIndefinite = indefinite
-
-        // Arm the auto-resume timer if applicable. The closure trampolines
-        // back onto the actor via `Task` and calls `resume()` — failures
-        // there surface their own events.
-        if let deadline = expiresAt {
-            pauseTimer.arm(at: deadline) { [weak self] in
-                Task { [weak self] in
-                    try? await self?.resume()
-                }
-            }
-        }
-
-        await setStatus(.paused)
-        await emit(.pauseStateChanged(
-            paused: true,
-            indefinite: indefinite,
-            expiresAt: expiresAt
-        ))
+        await enterPause(sessionId: closingSessionId)
     }
 
-    /// Resume from a paused state. Cancels the auto-resume timer (if any),
-    /// clears persisted pause state on the anchor session row, opens a
-    /// fresh active session, and brings up pipelines around it.
+    private func enterPause(sessionId: UUID?) async {
+        pausedSessionId = sessionId
+        await setStatus(.paused)
+        await emit(.pauseStateChanged(paused: true))
+    }
+
+    /// Explicitly clear the pause and start a fresh recording.
     public func resume() async throws {
         lifecycleCommandsInFlight += 1
         defer { lifecycleCommandsInFlight -= 1 }
@@ -3724,10 +3496,6 @@ public actor RecordingEngine {
         lifecycleGeneration += 1
         pauseInProgress = true
         defer { pauseInProgress = false }
-
-        // Cancel the auto-resume timer in case `resume()` was called
-        // manually before the timer fired.
-        pauseTimer.cancel()
 
         // Clear pause state on the anchor session row.
         if let anchorId = pausedSessionId {
@@ -3768,9 +3536,7 @@ public actor RecordingEngine {
             // Clear pause state in-memory so subsequent commands don't
             // think we're still paused.
             pausedSessionId = nil
-            pauseExpiresAt = nil
-            isPauseIndefinite = false
-            await emit(.pauseStateChanged(paused: false, indefinite: false, expiresAt: nil))
+            await emit(.pauseStateChanged(paused: false))
             throw error
         }
 
@@ -3787,18 +3553,14 @@ public actor RecordingEngine {
             // bringUpPipelines already transitioned to `.error` and
             // emitted a non-transient event. Clear pause-state markers.
             pausedSessionId = nil
-            pauseExpiresAt = nil
-            isPauseIndefinite = false
-            await emit(.pauseStateChanged(paused: false, indefinite: false, expiresAt: nil))
+            await emit(.pauseStateChanged(paused: false))
             throw error
         }
 
         // Pause-state cleanup.
         pausedSessionId = nil
-        pauseExpiresAt = nil
-        isPauseIndefinite = false
 
-        await emit(.pauseStateChanged(paused: false, indefinite: false, expiresAt: nil))
+        await emit(.pauseStateChanged(paused: false))
     }
 
     /// Atomic session boundary at T = `nowProvider()`. Closes the current
@@ -3925,53 +3687,6 @@ public actor RecordingEngine {
         demarcationClearTask = nil
     }
 
-    /// Restore the engine into `.paused` from a persisted DB row. Used by
-    /// the daemon-start path (U4 → `recoverOrphansAndAutoStart`) when the
-    /// most-recent session row indicates a still-active pause that must
-    /// outlive the daemon restart (R-F privacy invariant).
-    ///
-    /// Differs from `pause()` in that it doesn't close a session (the
-    /// pause anchor is already closed), doesn't release a power assertion
-    /// (none was held), and doesn't run dedup/prune (already done at the
-    /// original pause time). It DOES re-arm the wall-clock timer for the
-    /// remaining wall-clock interval.
-    public func restorePausedState(
-        sessionId: UUID,
-        expiresAt: Date?,
-        indefinite: Bool
-    ) async {
-        // Cache the pause anchor so a manual resume can clear the row.
-        pausedSessionId = sessionId
-        pauseExpiresAt = expiresAt
-        isPauseIndefinite = indefinite
-
-        // Re-arm timer if the pause is timed and not yet expired.
-        if !indefinite, let deadline = expiresAt {
-            // If the deadline is already in the past, fire immediately —
-            // DispatchWallTime semantics handle this for us, but a sub-
-            // second drift between the daemon-start check and the timer
-            // arming is OK.
-            pauseTimer.arm(at: deadline) { [weak self] in
-                Task { [weak self] in
-                    try? await self?.resume()
-                }
-            }
-        }
-
-        await setStatus(.paused)
-        await emit(.pauseStateChanged(
-            paused: true,
-            indefinite: indefinite,
-            expiresAt: expiresAt
-        ))
-    }
-
-    /// Read-only snapshot of pause state for the dispatcher's `status`
-    /// response. Returns `(paused, indefinite, expiresAt)`.
-    public func pauseStateSnapshot() -> (paused: Bool, indefinite: Bool, expiresAt: Date?) {
-        return (status == .paused, isPauseIndefinite, pauseExpiresAt)
-    }
-
     /// Test-only read of `pendingDemarcate`. Used by cluster-4 tests to
     /// verify the pause()-clears-queued-demarcate invariant. Production
     /// callers must not observe this state directly — its lifecycle is
@@ -4023,14 +3738,7 @@ public actor RecordingEngine {
         for (_, task) in pendingDedupTriggers { task.cancel() }
         pendingDedupTriggers.removeAll()
         currentMicSegmentPeak = 0
-        // U10: cancel pause timer + clear demarcate routing on full
-        // cleanup. `pauseTimer` is a non-lazy `let` initialized in the
-        // engine's `init`, so cancelling here is always safe — there's
-        // no lazy-instantiation concern.
-        pauseTimer.cancel()
         pausedSessionId = nil
-        pauseExpiresAt = nil
-        isPauseIndefinite = false
         pendingDemarcate = false
         clearDemarcationRouting()
     }

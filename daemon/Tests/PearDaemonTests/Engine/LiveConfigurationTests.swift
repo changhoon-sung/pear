@@ -159,7 +159,7 @@ struct LiveConfigurationTests {
         defer { gate.wait.open() }
         for _ in 0..<100 where gate.wait.arrivals == 0 { try await Task.sleep(for: .milliseconds(5)) }
         try #require(gate.wait.arrivals == 1)
-        try await engine.pause(autoResumeSeconds: nil)
+        try await engine.pause()
         gate.wait.open()
         await #expect(throws: RecordingEngineError.notRecording) { try await pending.value }
         #expect(await engine.status == .paused)

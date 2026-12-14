@@ -19,15 +19,9 @@ struct SessionRecord: Codable, FetchableRecord, PersistableRecord {
     /// the migration backfills `0` for existing sessions.
     var lastDedupedSegmentSeq: Int = 0
 
-    /// Wall-clock UNIX time at which a timed pause expires. NULL when the
-    /// session is not paused, or when the pause is indefinite (see
-    /// `pausedIndefinitely`). Survives daemon restart so `pause` outlives
-    /// crashes/sleep.
+    /// Read old pause markers as indefinite until explicit resume.
     var pauseExpiresAt: Double?
 
-    /// `1` when pause has no auto-resume (privacy-critical disambiguator —
-    /// see U10's daemon-start rule). `0` means either not paused, or paused
-    /// with auto-resume governed by `pauseExpiresAt`.
     var pausedIndefinitely: Int = 0
 
     enum CodingKeys: String, CodingKey {

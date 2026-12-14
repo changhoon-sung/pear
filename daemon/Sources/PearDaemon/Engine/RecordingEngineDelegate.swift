@@ -47,14 +47,7 @@ public enum EngineEvent: Sendable {
     case audioSilent(seconds: Double, source: AudioSourceType)
     /// Ephemeral: pause state changed (U10). Emitted on every transition
     /// into and out of `.paused`.
-    ///
-    /// - `paused`: `true` when entering the paused state, `false` when
-    ///   resuming.
-    /// - `indefinite`: `true` when paused with no auto-resume (R3 —
-    ///   privacy-critical disambiguator). Always `false` on resume.
-    /// - `expiresAt`: wall-clock instant the auto-resume timer will fire.
-    ///   `nil` for indefinite pauses and on resume.
-    case pauseStateChanged(paused: Bool, indefinite: Bool, expiresAt: Date?)
+    case pauseStateChanged(paused: Bool)
 
     /// Persisted-side-effect + ephemeral: the diarization merge (#61) attached
     /// (or revised) a global speaker for a transcript segment. The persistence

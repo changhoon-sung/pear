@@ -793,7 +793,6 @@ func TestShiftNWhilePausedFlashesHint(t *testing.T) {
 	m := New()
 	m.connected = true
 	m.engineStatus = StatusPaused
-	m.pausedIndefinitely = true
 	m.width, m.height = 80, 24
 
 	// Feed a fake client so handleKey doesn't bail on m.client == nil.
@@ -846,34 +845,21 @@ func TestPauseStateEventTransitionsToPaused(t *testing.T) {
 	m.engineStatus = StatusRecording
 	m.connected = true
 
-	expires := float64(time.Now().Add(30 * time.Minute).Unix())
 	pausedTrue := true
-	indefFalse := false
 	ev := daemon.Event{
-		Event:              "pause_state",
-		Paused:             &pausedTrue,
-		PausedIndefinitely: &indefFalse,
-		PauseExpiresAt:     &expires,
+		Event:  "pause_state",
+		Paused: &pausedTrue,
 	}
 	m.handleEvent(ev)
 
 	if m.engineStatus != StatusPaused {
 		t.Errorf("engineStatus = %q, want paused", m.engineStatus)
 	}
-	if m.pausedIndefinitely {
-		t.Error("pausedIndefinitely should be false")
-	}
-	if m.pauseExpiresAt == nil {
-		t.Fatal("expected pauseExpiresAt to be populated")
-	}
 }
 
 func TestPauseStateEventResumeClearsPauseFields(t *testing.T) {
 	m := New()
 	m.engineStatus = StatusPaused
-	m.pausedIndefinitely = true
-	t0 := time.Now().Add(5 * time.Minute)
-	m.pauseExpiresAt = &t0
 
 	pausedFalse := false
 	ev := daemon.Event{
@@ -884,12 +870,6 @@ func TestPauseStateEventResumeClearsPauseFields(t *testing.T) {
 
 	if m.engineStatus != StatusRecording {
 		t.Errorf("engineStatus = %q, want recording", m.engineStatus)
-	}
-	if m.pausedIndefinitely {
-		t.Error("pausedIndefinitely should be cleared")
-	}
-	if m.pauseExpiresAt != nil {
-		t.Error("pauseExpiresAt should be cleared")
 	}
 }
 
@@ -905,32 +885,10 @@ func TestStatusBarRecording(t *testing.T) {
 	}
 }
 
-func TestStatusBarPausedFinite(t *testing.T) {
-	m := New()
-	m.connected = true
-	m.engineStatus = StatusPaused
-	exp := time.Now().Add(30 * time.Minute)
-	m.pauseExpiresAt = &exp
-	m.width, m.height = 80, 24
-
-	bar := m.renderStatusBar()
-	if !strings.Contains(bar, "PAUSED") {
-		t.Errorf("status bar missing PAUSED: %q", bar)
-	}
-	if !strings.Contains(bar, "resumes in") {
-		t.Errorf("status bar missing 'resumes in': %q", bar)
-	}
-	// Should be roughly 30:00 (give or take a second).
-	if !strings.Contains(bar, "30:") && !strings.Contains(bar, "29:") {
-		t.Errorf("status bar missing 30-min countdown: %q", bar)
-	}
-}
-
 func TestStatusBarPausedIndefinite(t *testing.T) {
 	m := New()
 	m.connected = true
 	m.engineStatus = StatusPaused
-	m.pausedIndefinitely = true
 	m.width, m.height = 80, 24
 
 	bar := m.renderStatusBar()
@@ -1181,27 +1139,6 @@ func TestLastSegmentAnnotationHiddenWhilePaused(t *testing.T) {
 	}
 }
 
-func TestFormatPauseRemaining(t *testing.T) {
-	cases := []struct {
-		d    time.Duration
-		want string
-	}{
-		{30 * time.Minute, "30:00"},
-		{29*time.Minute + 30*time.Second, "29:30"},
-		{30 * time.Second, "00:30"},
-		{0, "00:00"},
-		{-5 * time.Second, "00:00"},
-		{2 * time.Hour, "02:00"},
-		{1*time.Hour + 30*time.Minute, "01:30"},
-	}
-	for _, c := range cases {
-		got := formatPauseRemaining(c.d)
-		if got != c.want {
-			t.Errorf("formatPauseRemaining(%v) = %q, want %q", c.d, got, c.want)
-		}
-	}
-}
-
 func TestSegmentEventUpdatesLastSegmentAt(t *testing.T) {
 	m := New()
 	before := time.Now()
@@ -1342,13 +1279,10 @@ func TestPauseStateResumeKeepsErrorEngineStatus(t *testing.T) {
 	m.engineStatus = StatusRecording
 
 	// (a) Pause.
-	expires := float64(time.Now().Add(30 * time.Minute).Unix())
-	pausedTrue, indefFalse := true, false
+	pausedTrue := true
 	m.handleEvent(daemon.Event{
-		Event:              "pause_state",
-		Paused:             &pausedTrue,
-		PausedIndefinitely: &indefFalse,
-		PauseExpiresAt:     &expires,
+		Event:  "pause_state",
+		Paused: &pausedTrue,
 	})
 	if m.engineStatus != StatusPaused {
 		t.Fatalf("setup: engineStatus = %q, want paused", m.engineStatus)
@@ -1376,12 +1310,6 @@ func TestPauseStateResumeKeepsErrorEngineStatus(t *testing.T) {
 
 	if m.engineStatus != StatusError {
 		t.Errorf("after resume event: engineStatus = %q, want error (mask-prevention)", m.engineStatus)
-	}
-	if m.pauseExpiresAt != nil {
-		t.Error("pauseExpiresAt should be cleared on resume even when masked")
-	}
-	if m.pausedIndefinitely {
-		t.Error("pausedIndefinitely should be cleared on resume even when masked")
 	}
 }
 
@@ -1803,9 +1731,7 @@ func TestPauseClearsParked(t *testing.T) {
 	m := New()
 	m.systemAudioParked = true
 	paused := true
-	indefinite := false
-	expires := float64(time.Now().Add(30 * time.Minute).Unix())
-	m.applyPauseFields(&paused, &indefinite, &expires)
+	m.applyPause(&paused)
 
 	if m.systemAudioParked {
 		t.Error("systemAudioParked should be cleared on pause")

@@ -540,25 +540,11 @@ public actor SQLiteTranscriptRepository: TranscriptRepository {
 
     // MARK: - Pause state (U10)
 
-    public func setPauseState(
-        sessionId: UUID,
-        expiresAt: Date?,
-        indefinite: Bool
-    ) async throws {
+    public func setPauseState(sessionId: UUID) async throws {
         try await dbQueue.write { db in
-            try db.execute(
-                sql: """
-                    UPDATE sessions
-                    SET pause_expires_at = ?,
-                        paused_indefinitely = ?
-                    WHERE id = ?
-                """,
-                arguments: [
-                    expiresAt?.timeIntervalSince1970,
-                    indefinite ? 1 : 0,
-                    sessionId.uuidString
-                ]
-            )
+            try db.execute(sql: """
+                UPDATE sessions SET pause_expires_at = NULL, paused_indefinitely = 1 WHERE id = ?
+                """, arguments: [sessionId.uuidString])
         }
     }
 

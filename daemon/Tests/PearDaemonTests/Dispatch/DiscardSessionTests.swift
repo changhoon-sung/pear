@@ -75,7 +75,7 @@ struct DiscardSessionTests {
                         """, arguments: [live.id.uuidString,live.id.uuidString])
                 }
             }
-            try await engine.pause(autoResumeSeconds: nil)
+            try await engine.pause()
             if empty { _ = try await archive.maintain(session: live.id, pruneEmpty: true) }
             await #expect(throws: ArchiveError.liveSessionChanged) { try await engine.discard(session: first.id) }
             try await engine.discard(session: live.id)

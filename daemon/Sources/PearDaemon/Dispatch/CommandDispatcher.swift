@@ -7,12 +7,6 @@ public actor CommandDispatcher {
     private let healthPulseCoordinator: HealthPulseCoordinator?
     private let healthPulseAutomaticEnabled: Bool
 
-    /// Default auto-resume window for `pause` commands that omit both
-    /// `autoResumeSeconds` and `indefinite`. 30 minutes matches the
-    /// plan's UX choice and is intentionally explicit (not a magic
-    /// number sprinkled in the engine).
-    public static let defaultPauseAutoResumeSeconds: Double = 1800
-
     public init(
         engine: RecordingEngine,
         broadcaster: EventBroadcaster,
@@ -63,7 +57,7 @@ public actor CommandDispatcher {
             response = await handleDevices()
 
         case "pause":
-            response = await handlePause(command)
+            response = await handlePause()
 
         case "resume":
             response = await handleResume()
@@ -182,7 +176,6 @@ public actor CommandDispatcher {
         let segments = await engine.segmentCount
         let device = await engine.currentDevice
         let systemAudio = await engine.isSystemAudioEnabled
-        let pause = await engine.pauseStateSnapshot()
         let locale = await engine.currentLocale
 
         return DaemonResponse(
@@ -193,9 +186,8 @@ public actor CommandDispatcher {
             status: status.rawValue,
             device: device,
             systemAudio: systemAudio,
-            paused: pause.paused,
-            pausedIndefinitely: pause.indefinite,
-            pauseExpiresAt: pause.expiresAt?.timeIntervalSince1970,
+            paused: status == .paused,
+            pausedIndefinitely: status == .paused,
             locale: locale.identifier(.bcp47),
             recognitionModel: await engine.recognitionModel.rawValue,
             lowLatencyTranscription: await engine.lowLatencyTranscription,
@@ -205,30 +197,16 @@ public actor CommandDispatcher {
 
     // MARK: - U10 pause / resume / demarcate
 
-    private func handlePause(_ command: DaemonCommand) async -> DaemonResponse {
-        // Resolve auto-resume window. Explicit `indefinite=true` wins over
-        // `autoResumeSeconds`. If neither is supplied, default to the
-        // server-side timeout (30 min).
-        let autoResumeSeconds: TimeInterval?
-        if command.indefinite == true {
-            autoResumeSeconds = nil
-        } else if let secs = command.autoResumeSeconds {
-            autoResumeSeconds = secs
-        } else {
-            autoResumeSeconds = Self.defaultPauseAutoResumeSeconds
-        }
-
+    private func handlePause() async -> DaemonResponse {
         do {
-            try await engine.pause(autoResumeSeconds: autoResumeSeconds)
-            let snapshot = await engine.pauseStateSnapshot()
+            try await engine.pause()
             return DaemonResponse(
                 ok: true,
                 sessionId: await engine.pausedSessionId?.uuidString,
                 recording: false,
                 status: EngineStatus.paused.rawValue,
-                paused: snapshot.paused,
-                pausedIndefinitely: snapshot.indefinite,
-                pauseExpiresAt: snapshot.expiresAt?.timeIntervalSince1970
+                paused: true,
+                pausedIndefinitely: true
             )
         } catch {
             return DaemonResponse.failure(error.localizedDescription)
@@ -244,8 +222,7 @@ public actor CommandDispatcher {
                 sessionId: session?.id.uuidString,
                 recording: true,
                 paused: false,
-                pausedIndefinitely: false,
-                pauseExpiresAt: nil
+                pausedIndefinitely: false
             )
         } catch {
             return DaemonResponse.failure(error.localizedDescription)

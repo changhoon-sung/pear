@@ -51,7 +51,7 @@ struct SettingsPersistenceTests {
         let (engine, _) = await makeEngine(settingsStore: store)
 
         _ = try await engine.start(locale: Locale(identifier: "ko-KR"), device: "Studio Mic")
-        try await engine.pause(autoResumeSeconds: nil)
+        try await engine.pause()
         try await engine.configureLowLatency(true)
 
         #expect(await engine.status == .paused)

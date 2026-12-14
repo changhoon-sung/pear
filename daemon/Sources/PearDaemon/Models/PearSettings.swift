@@ -117,25 +117,6 @@ public struct PearSettings: Codable, Sendable {
     /// every interval.
     public var errorRecoveryIntervalSeconds: Int
 
-    /// #111 — whether a wake re-applies the always-on arm rule when the
-    /// engine is sitting in `.idle`.
-    ///
-    /// `.idle` is reachable only from `stop()`. Always-on recording (#32)
-    /// has no user-facing stop, but `stop` is still a valid wire command
-    /// and nothing in the engine ever leaves `.idle` on its own, so a stop
-    /// from any client otherwise disables capture for the life of the
-    /// daemon process. A wake re-runs the same check daemon start does,
-    /// including the persisted pause anchor, so an explicit `pause` is
-    /// still honoured.
-    ///
-    /// #113 review fix: default is `false`. A plain `stop()` and a
-    /// privacy-motivated `stop()` are the same wire command — this layer
-    /// cannot tell an incidental script/test stop from a deliberate one,
-    /// so the safe default is to keep `stop` terminal and require an
-    /// explicit opt-in (`true`) for the self-healing behavior.
-    /// Default: `false`.
-    public var reArmIdleOnWake: Bool
-
     /// #76 automatic real-audio health pulses. Disabled by default because a
     /// pulse intentionally speaks through the default output device; the
     /// on-demand `pear --health-pulse` command works regardless.
@@ -161,7 +142,6 @@ public struct PearSettings: Codable, Sendable {
         emptySessionMinChars: Int = 0,
         emptySessionMinDurationSeconds: Double = 0,
         errorRecoveryIntervalSeconds: Int = 60,
-        reArmIdleOnWake: Bool = false,
         healthPulseAutomaticEnabled: Bool = false,
         healthPulseTimeoutSeconds: Double = 45,
         healthPulseFuzzyThreshold: Double = 0.82
@@ -179,7 +159,6 @@ public struct PearSettings: Codable, Sendable {
         self.emptySessionMinChars = emptySessionMinChars
         self.emptySessionMinDurationSeconds = emptySessionMinDurationSeconds
         self.errorRecoveryIntervalSeconds = errorRecoveryIntervalSeconds
-        self.reArmIdleOnWake = reArmIdleOnWake
         self.healthPulseAutomaticEnabled = healthPulseAutomaticEnabled
         self.healthPulseTimeoutSeconds = healthPulseTimeoutSeconds
         self.healthPulseFuzzyThreshold = healthPulseFuzzyThreshold
@@ -204,7 +183,6 @@ public struct PearSettings: Codable, Sendable {
         case emptySessionMinChars
         case emptySessionMinDurationSeconds
         case errorRecoveryIntervalSeconds
-        case reArmIdleOnWake
         case healthPulseAutomaticEnabled
         case healthPulseTimeoutSeconds
         case healthPulseFuzzyThreshold
@@ -229,7 +207,6 @@ public struct PearSettings: Codable, Sendable {
         // Absent in a settings file written before #109's timer: default
         // on, so an upgraded install gets automatic recovery from `error`.
         self.errorRecoveryIntervalSeconds = try container.decodeIfPresent(Int.self, forKey: .errorRecoveryIntervalSeconds) ?? 60
-        self.reArmIdleOnWake = try container.decodeIfPresent(Bool.self, forKey: .reArmIdleOnWake) ?? false
         self.healthPulseAutomaticEnabled = try container.decodeIfPresent(Bool.self, forKey: .healthPulseAutomaticEnabled) ?? false
         self.healthPulseTimeoutSeconds = try container.decodeIfPresent(Double.self, forKey: .healthPulseTimeoutSeconds) ?? 45
         self.healthPulseFuzzyThreshold = try container.decodeIfPresent(Double.self, forKey: .healthPulseFuzzyThreshold) ?? 0.82

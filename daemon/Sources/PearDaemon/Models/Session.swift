@@ -26,14 +26,9 @@ public struct Session: Sendable, Codable, Identifiable, Equatable {
     /// or there are no mic segments to evaluate.
     public var lastDedupedSegmentSeq: Int
 
-    /// Wall-clock expiry of a timed pause. `nil` when not paused or when the
-    /// pause is indefinite. Persisted across daemon restart so a pause
-    /// outlives crashes/sleep — see U10's daemon-start rule.
+    /// Read old pause markers as indefinite until explicit resume.
     public var pauseExpiresAt: Date?
 
-    /// `true` when the session is paused with no auto-resume. Privacy-critical
-    /// disambiguator: a corrupted/unmigrated row must not surprise-resume into
-    /// recording — see U10.
     public var pausedIndefinitely: Bool
 
     /// Possible states for a session.

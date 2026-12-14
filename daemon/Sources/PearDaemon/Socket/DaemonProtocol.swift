@@ -11,17 +11,6 @@ public struct DaemonCommand: Codable, Sendable {
     public let systemAudio: Bool?
     public let events: [String]?
 
-    /// U10 — pause auto-resume window (seconds of wall clock from now).
-    /// `nil` AND `indefinite != true` falls back to a server-side default
-    /// (`CommandDispatcher.defaultPauseAutoResumeSeconds`). Ignored for
-    /// commands other than `pause`.
-    public let autoResumeSeconds: Double?
-
-    /// U10 — explicit indefinite-pause flag (no auto-resume timer). When
-    /// `true`, `autoResumeSeconds` is ignored and the pause is anchored
-    /// only by `paused_indefinitely=1` on the most-recent session row.
-    public let indefinite: Bool?
-
     public init(
         cmd: String,
         sessionId: String? = nil,
@@ -29,8 +18,6 @@ public struct DaemonCommand: Codable, Sendable {
         device: String? = nil,
         systemAudio: Bool? = nil,
         events: [String]? = nil,
-        autoResumeSeconds: Double? = nil,
-        indefinite: Bool? = nil,
         recognitionModel: String? = nil,
         lowLatencyTranscription: Bool? = nil
     ) {
@@ -42,8 +29,6 @@ public struct DaemonCommand: Codable, Sendable {
         self.device = device
         self.systemAudio = systemAudio
         self.events = events
-        self.autoResumeSeconds = autoResumeSeconds
-        self.indefinite = indefinite
     }
 }
 
@@ -67,13 +52,8 @@ public struct DaemonResponse: Codable, Sendable {
     /// connecting TUI sees the pause state immediately.
     public var paused: Bool?
 
-    /// U10 — `true` when the active pause has no auto-resume timer
-    /// (privacy-critical, matches `paused_indefinitely=1`).
+    /// Compatibility flag for older clients. Every pause is indefinite.
     public var pausedIndefinitely: Bool?
-
-    /// U10 — Unix timestamp (seconds) at which the auto-resume timer will
-    /// fire. `nil` for indefinite pauses or when not paused.
-    public var pauseExpiresAt: Double?
 
     /// #76 — latest or just-completed real-audio health pulse report.
     public var healthPulseOk: Bool?
@@ -101,7 +81,6 @@ public struct DaemonResponse: Codable, Sendable {
         systemAudio: Bool? = nil,
         paused: Bool? = nil,
         pausedIndefinitely: Bool? = nil,
-        pauseExpiresAt: Double? = nil,
         locale: String? = nil,
         recognitionModel: String? = nil,
         lowLatencyTranscription: Bool? = nil,
@@ -128,7 +107,6 @@ public struct DaemonResponse: Codable, Sendable {
         self.systemAudio = systemAudio
         self.paused = paused
         self.pausedIndefinitely = pausedIndefinitely
-        self.pauseExpiresAt = pauseExpiresAt
         self.healthPulseOk = healthPulseOk
         self.healthPulseTrigger = healthPulseTrigger
         self.healthPulseState = healthPulseState
@@ -167,7 +145,6 @@ public struct DaemonEvent: Codable, Sendable {
     /// U10 — pause-state event payload.
     public var paused: Bool?
     public var pausedIndefinitely: Bool?
-    public var pauseExpiresAt: Double?
 
     /// #61 — global speaker UUID assigned by the diarization merge. Carried on
     /// the dedicated `speaker_label` event (and tolerated on any other event,
@@ -212,7 +189,6 @@ public struct DaemonEvent: Codable, Sendable {
         startedAt: Double? = nil,
         paused: Bool? = nil,
         pausedIndefinitely: Bool? = nil,
-        pauseExpiresAt: Double? = nil,
         speakerId: String? = nil,
         component: String? = nil,
         state: String? = nil,
@@ -240,7 +216,6 @@ public struct DaemonEvent: Codable, Sendable {
         self.startedAt = startedAt
         self.paused = paused
         self.pausedIndefinitely = pausedIndefinitely
-        self.pauseExpiresAt = pauseExpiresAt
         self.speakerId = speakerId
         self.component = component
         self.state = state

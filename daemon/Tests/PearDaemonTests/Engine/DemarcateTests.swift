@@ -84,7 +84,7 @@ struct DemarcateTests {
     func demarcateWhilePausedRejects() async throws {
         let (engine, _, _, _, _) = await makeEngine()
         _ = try await engine.start()
-        try await engine.pause(autoResumeSeconds: 600)
+        try await engine.pause()
 
         await #expect(throws: RecordingEngineError.self) {
             _ = try await engine.demarcate()

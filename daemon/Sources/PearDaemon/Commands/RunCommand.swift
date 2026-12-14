@@ -132,7 +132,6 @@ struct RunCommand: ParsableCommand {
                     onSessionClosed: { id, wait in
                         MaintainCommand.schedule(id, database: dbURL, waitForFinals: wait)
                     },
-                    reArmIdleOnWake: settings.reArmIdleOnWake,
                     // #62: real Layer-A availability gate (hardware + ASR asset).
                     // Tests default to the permissive `ReadyTranscriptionModelGate`.
                     transcriptionGate: DefaultTranscriptionModelGate(),

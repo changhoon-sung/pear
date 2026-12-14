@@ -69,7 +69,15 @@ struct SessionContextTests {
             let session = try await repo.createSession(locale: Locale(identifier: "en"))
             try await repo.endSession(session.id)
             let expiry: Date? = indefinite ? nil : Date().addingTimeInterval(300)
-            try await repo.setPauseState(sessionId: session.id, expiresAt: expiry, indefinite: indefinite)
+            if let expiry {
+                // Simulate a session saved before manual-only pauses.
+                try await db.write { db in
+                    try db.execute(sql: "UPDATE sessions SET pause_expires_at=? WHERE id=?",
+                                   arguments: [expiry.timeIntervalSince1970, session.id.uuidString])
+                }
+            } else {
+                try await repo.setPauseState(sessionId: session.id)
+            }
             let stats = try await archive.maintain(pruneEmpty: true)
             #expect(stats.removed == 1)
             #expect(try await repo.allSessions().isEmpty)

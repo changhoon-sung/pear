@@ -17,14 +17,6 @@ type Session struct {
 	// LastDedupedSegmentSeq is the cursor advanced by the daemon's
 	// DedupCoordinator. The migration backfills 0 for pre-existing rows.
 	LastDedupedSegmentSeq int
-
-	// PauseExpiresAt is the wall-clock expiry of a timed pause. Nil when
-	// the session is not paused or the pause is indefinite.
-	PauseExpiresAt *time.Time
-
-	// PausedIndefinitely is true when pause has no auto-resume. Privacy-
-	// critical: a corrupted/unmigrated row must not surprise-resume.
-	PausedIndefinitely bool
 }
 
 // Segment represents a finalized transcript segment.

@@ -289,8 +289,8 @@ struct AutoStartTests {
         #expect(status == .paused)
     }
 
-    @Test("Pause-state-restore: pause_expires_at in the past allows auto-start to proceed")
-    func pauseExpiresAtPastAllowsAutoStart() async throws {
+    @Test("Expired legacy pause markers still require explicit resume")
+    func expiredPauseRequiresResume() async throws {
         let repo = MockTranscriptRepository()
 
         let pausedId = UUID()
@@ -313,9 +313,9 @@ struct AutoStartTests {
             systemAudio: false
         )
 
-        #expect(fresh != nil)
+        #expect(fresh == nil)
         let status = await engine.status
-        #expect(status == .recording)
+        #expect(status == .paused)
 
         await engine.stop()
     }

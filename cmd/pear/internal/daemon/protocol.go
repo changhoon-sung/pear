@@ -17,15 +17,7 @@ type Command struct {
 	SystemAudio             *bool    `json:"systemAudio,omitempty"`
 	Events                  []string `json:"events,omitempty"`
 
-	// AutoResumeSeconds is the wall-clock window (seconds from now)
-	// after which a `pause` command auto-resumes. Nil + Indefinite=nil
-	// falls back to the daemon-side default. Ignored for non-pause
-	// commands. (U10)
-	AutoResumeSeconds *float64 `json:"autoResumeSeconds,omitempty"`
-
-	// Indefinite, when true, requests an indefinite pause with no
-	// auto-resume timer. Mutually exclusive with AutoResumeSeconds.
-	// (U10, privacy-critical)
+	// Send true so older daemons also pause until explicitly resumed.
 	Indefinite *bool `json:"indefinite,omitempty"`
 }
 
@@ -49,14 +41,7 @@ type Response struct {
 	// connecting TUI sees the pause state immediately. (U10)
 	Paused *bool `json:"paused,omitempty"`
 
-	// PausedIndefinitely is true when the active pause has no
-	// auto-resume timer. (U10, matches sessions.paused_indefinitely=1)
 	PausedIndefinitely *bool `json:"pausedIndefinitely,omitempty"`
-
-	// PauseExpiresAt is the Unix timestamp (seconds) at which the
-	// auto-resume timer will fire. Nil for indefinite pauses or when
-	// not paused. (U10)
-	PauseExpiresAt *float64 `json:"pauseExpiresAt,omitempty"`
 
 	// Health-pulse fields mirror PR #78's daemon response payload for the
 	// speaker→air→mic self-test. They are optional so older daemons can still
@@ -90,9 +75,8 @@ type Event struct {
 
 	// Pause-state event payload. The daemon emits an `event:"pause_state"`
 	// on every transition into and out of `.paused`. (U10)
-	Paused             *bool    `json:"paused,omitempty"`
-	PausedIndefinitely *bool    `json:"pausedIndefinitely,omitempty"`
-	PauseExpiresAt     *float64 `json:"pauseExpiresAt,omitempty"`
+	Paused             *bool `json:"paused,omitempty"`
+	PausedIndefinitely *bool `json:"pausedIndefinitely,omitempty"`
 
 	// #61 — diarization speaker assignment. Carried on `speaker_label` events
 	// (and tolerated on any event that wants to include it). Empty for
@@ -131,17 +115,6 @@ type Event struct {
 
 // BoolPtr returns a pointer to a bool value. Convenience for building commands.
 func BoolPtr(b bool) *bool { return &b }
-
-// Float64Ptr returns a pointer to a float64. Convenience for autoResumeSeconds.
-func Float64Ptr(f float64) *float64 { return &f }
-
-// PauseCmd builds a `pause` command with a finite auto-resume window.
-func PauseCmd(autoResumeSeconds float64) Command {
-	return Command{
-		Cmd:               "pause",
-		AutoResumeSeconds: Float64Ptr(autoResumeSeconds),
-	}
-}
 
 // PauseIndefiniteCmd builds a `pause` command with no auto-resume timer.
 func PauseIndefiniteCmd() Command {

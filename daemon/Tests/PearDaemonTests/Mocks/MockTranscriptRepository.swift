@@ -423,16 +423,10 @@ actor MockTranscriptRepository: TranscriptRepository {
         clearPauseStateError = error
     }
 
-    func setPauseState(
-        sessionId: UUID,
-        expiresAt: Date?,
-        indefinite: Bool
-    ) async throws {
+    func setPauseState(sessionId: UUID) async throws {
         if let err = setPauseStateError { throw err }
-        guard var session = sessions[sessionId] else { return }
-        session.pauseExpiresAt = expiresAt
-        session.pausedIndefinitely = indefinite
-        sessions[sessionId] = session
+        sessions[sessionId]?.pauseExpiresAt = nil
+        sessions[sessionId]?.pausedIndefinitely = true
     }
 
     func clearPauseState(sessionId: UUID) async throws {

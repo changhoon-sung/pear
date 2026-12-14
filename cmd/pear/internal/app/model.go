@@ -158,10 +158,6 @@ type Model struct {
 	healthPulseRetryPending    bool
 	healthPulseRestartAttempts int
 
-	// Pause state (U9 / U10 wire)
-	pauseExpiresAt     *time.Time // nil for indefinite or not-paused
-	pausedIndefinitely bool
-
 	// Recovery tracking (U5 / U9). recoveringStartedAt records the
 	// wall-clock when the daemon emitted `recovering: ...`; used for
 	// the "gap Ns" countdown in the status bar.
@@ -315,7 +311,7 @@ func New() Model {
 }
 
 // Init returns the initial command — connect to the daemon and start
-// the per-second tick for status-bar countdown / last-seg-ago redraw.
+// the per-second tick for status-bar elapsed time / last-seg-ago redraw.
 func (m Model) Init() tea.Cmd {
 	return tea.Batch(connectCmd(), statusTickCmd())
 }
@@ -623,7 +619,7 @@ func clearPauseHintCmd() tea.Cmd {
 }
 
 // statusTickCmd schedules the next per-second status-bar redraw. The
-// tick is what drives the pause-countdown and last-seg-ago UI updates
+// tick is what drives the recovery and last-seg-ago UI updates
 // when no upstream events arrive.
 func statusTickCmd() tea.Cmd {
 	return tea.Tick(time.Second, func(time.Time) tea.Msg {
@@ -786,7 +782,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		// U10: status response carries pause-state on every status fetch
 		// so a freshly-connected TUI sees the truth immediately.
-		m.applyPauseFields(r.Paused, r.PausedIndefinitely, r.PauseExpiresAt)
+		m.applyPause(r.Paused)
 		// Only pulse on attach when the daemon's automatic-pulse opt-in is
 		// on. A pulse speaks out loud and, on failure, restarts the
 		// recording daemon, so it must not fire on every TUI launch by
@@ -1021,7 +1017,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case StatusTickMsg:
 		// Schedule the next tick. The render is implicit — the next
-		// view call recomputes the countdown / last-seg-ago against
+		// view call recomputes elapsed times against
 		// the current wall clock.
 		return m, statusTickCmd()
 	}
@@ -1029,10 +1025,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// applyPauseFields updates the pause-state fields from a response or
-// `pause_state` event. Centralizing the logic keeps the indefinite-vs-
-// finite distinction in one place.
-func (m *Model) applyPauseFields(paused, indefinite *bool, expiresAt *float64) {
+func (m *Model) applyPause(paused *bool) {
 	if paused == nil {
 		return
 	}
@@ -1042,41 +1035,10 @@ func (m *Model) applyPauseFields(paused, indefinite *bool, expiresAt *float64) {
 		// Pausing tears down the sys pipeline, so any prior parked
 		// state is no longer meaningful. Clear the chip annotation.
 		m.systemAudioParked = false
-		if indefinite != nil && *indefinite {
-			m.pausedIndefinitely = true
-			m.pauseExpiresAt = nil
-		} else {
-			m.pausedIndefinitely = false
-			if expiresAt != nil {
-				t := timeFromUnix(*expiresAt)
-				m.pauseExpiresAt = &t
-			} else {
-				m.pauseExpiresAt = nil
-			}
-		}
 	} else {
-		// Resumed. Always clear the pause-related fields, but be careful
-		// about the engine-status transition: a resume can FAIL (the
-		// daemon emits `error` then `pause_state(false)`). In that case
-		// engineStatus has already moved to `StatusError` (or the model
-		// has flagged `permissionRevoked`). Forcing `StatusRecording`
-		// here would mask the failure — the TUI would display REC even
-		// though the engine is broken.
-		//
-		// Resolution: clear `pausedIndefinitely` / `pauseExpiresAt`
-		// unconditionally (the resume request was acknowledged either
-		// way), but only flip to `StatusRecording` if we were sitting in
-		// `StatusPaused` AND the model isn't already in a failed state.
-		// The canonical recording flag continues to arrive via
-		// `event:"status"`.
-		m.pausedIndefinitely = false
-		m.pauseExpiresAt = nil
+		// A failed resume may already have reported a permission or engine error.
 		if m.engineStatus == StatusPaused && !m.permissionRevoked {
 			m.engineStatus = StatusRecording
-			// Pause/resume happy path clears any prior permission-
-			// revoked surface so the user can re-test after granting
-			// in System Settings.
-			m.permissionRevoked = false
 		}
 	}
 }
@@ -1189,7 +1151,7 @@ func (m *Model) rememberPendingDedup(sessionID string, seqNum, dupOfSeq int) {
 // Event types (mirrored from EventBroadcaster.swift):
 //   - partial / level / segment — unchanged
 //   - status (recording: bool) — translated to engineStatus
-//   - pause_state (paused / pausedIndefinitely / pauseExpiresAt) — U10
+//   - pause_state — U10
 //   - error with message containing "recovering: ..." — sets engineStatus
 //     to StatusRecovering. The Swift side currently routes recovering /
 //     healed / recoveryExhausted onto the .error wire channel with the
@@ -1287,9 +1249,9 @@ func (m *Model) handleEvent(ev daemon.Event) tea.Cmd {
 		}
 
 	case "pause_state":
-		// U10's dedicated pause-state event — applyPauseFields handles
-		// the indefinite / finite split and the resume transition.
-		m.applyPauseFields(ev.Paused, ev.PausedIndefinitely, ev.PauseExpiresAt)
+		// U10's dedicated pause-state event — applyPause handles
+		// the pause and resume transitions.
+		m.applyPause(ev.Paused)
 
 	case "dedup":
 		// Late-arrival event (~5s after the matching `segment`) marking
@@ -1899,16 +1861,6 @@ func (m Model) modelStatusHint() string {
 
 // statusLabel returns the leading state token and whether the daemon is
 // in a "recording-ish" state where level meters carry information.
-//
-// Priority order (per R12 + Refinements):
-//  1. ● REC                                          → engineStatus=recording
-//  2. ⏸ PAUSED — resumes in HH:MM (or MM:SS)         → engineStatus=paused, finite
-//  3. ⏸ PAUSED                                        → engineStatus=paused, indefinite
-//  4. ⚠ RECOVERING — gap Ns                          → engineStatus=recovering
-//  5. ✗ MIC_OR_SCREEN_PERMISSION_REVOKED — grant ... → permissionRevoked=true
-//  6. ✗ FAILED — see error                           → engineStatus=error
-//  7. ◌ DISCONNECTED — daemon socket lost, reconnecting → reconnecting=true
-//  8. (fallback) idle / connecting…
 func (m Model) statusLabel() (label string, recordingish bool) {
 	// DISCONNECTED takes priority over any stale daemon-side state when
 	// the TUI is in its reconnect backoff loop.
@@ -1929,14 +1881,6 @@ func (m Model) statusLabel() (label string, recordingish bool) {
 		return ui.RecordingDotStyle.Render("● REC"), true
 
 	case StatusPaused:
-		if !m.pausedIndefinitely && m.pauseExpiresAt != nil {
-			remaining := time.Until(*m.pauseExpiresAt)
-			if remaining < 0 {
-				remaining = 0
-			}
-			return ui.PausedStyle.Render(fmt.Sprintf("⏸ PAUSED — resumes in %s", formatPauseRemaining(remaining))), false
-		}
-		// An indefinite pause or a pending expiry has no countdown.
 		return ui.PausedStyle.Render("⏸ PAUSED"), false
 
 	case StatusRecovering:
@@ -1980,21 +1924,6 @@ func (m Model) statusLabel() (label string, recordingish bool) {
 	}
 
 	return ui.IdleDotStyle.Render("○ " + string(m.engineStatus)), false
-}
-
-// formatPauseRemaining renders a duration as MM:SS for <1h windows and
-// HH:MM for ≥1h. Negative durations clamp to 00:00.
-func formatPauseRemaining(d time.Duration) string {
-	if d < 0 {
-		d = 0
-	}
-	totalSecs := int(d.Seconds())
-	if totalSecs < 3600 {
-		return fmt.Sprintf("%02d:%02d", totalSecs/60, totalSecs%60)
-	}
-	hours := totalSecs / 3600
-	minutes := (totalSecs % 3600) / 60
-	return fmt.Sprintf("%02d:%02d", hours, minutes)
 }
 
 // lastSegmentAnnotation returns the "last segment Ns ago" suffix and a
