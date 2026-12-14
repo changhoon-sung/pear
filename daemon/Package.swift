@@ -24,10 +24,7 @@ let package = Package(
                 .product(name: "GRDB", package: "GRDB.swift"),
                 .product(name: "FluidAudio", package: "FluidAudio")
             ],
-            path: "Sources/PearDaemon",
-            // Historical summaries remain readable. Ship no LLM provider.
-            exclude: ["Services/AnthropicSummarizationService.swift",
-                      "Services/FoundationModelSummarizationService.swift"]
+            path: "Sources/PearDaemon"
         ),
         .testTarget(
             name: "PearDaemonTests",
