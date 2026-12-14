@@ -11,7 +11,6 @@ throughout the day and be able to return to the exact words and audio later.
 The live display needs to respond as I speak. An agent needs stable text it can
 read once and follow without losing its place. These needs should drive the
 product independently of upstream's release schedule and patch compatibility.
-The independent project will no longer be managed by Rebasync.
 
 ## Who and where
 
@@ -51,7 +50,6 @@ Apple Silicon. It captures the microphone and system audio as separate sources.
 
 ## Starting point
 
-The original 0.5.2-tui.5 build came from commit `7d180eb` on
-`feature/upstream-sync`. That commit is the reference for existing behavior.
+Commit `7d180eb` records the original 0.5.2-tui.5 behavior.
 The one-second MCP target is a product goal. Measurements on short synthetic
 clips alone do not establish that it is met in real conversations.
